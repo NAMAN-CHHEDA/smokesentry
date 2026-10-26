@@ -110,11 +110,19 @@ def build_index(raw_dir: Path, split_csv: Path) -> pd.DataFrame:
                 has_mask=False, has_box=(rec["fire_id"], rec["offset_s"]) in boxed,
             )
             rows.append(rec)
-    if skipped:
-        warnings.warn(f"skipped {skipped} unreadable or oddly named frames", stacklevel=2)
     if not rows:
         raise FileNotFoundError(f"no FIgLib frames found under {raw_dir}")
     df = pd.DataFrame(rows)
+    # A few tarballs store the same offset twice, once with '+' and once with '%%2B'.
+    prefer_plain = df["raw_path"].str.contains("%").astype("int8")
+    df = df.assign(_prefer=prefer_plain).sort_values(
+        ["fire_id", "offset_s", "_prefer"], kind="stable")
+    before = len(df)
+    df = df.drop_duplicates(["fire_id", "offset_s"], keep="first").drop(columns="_prefer")
+    skipped += before - len(df)
+    if skipped:
+        warnings.warn(f"skipped {skipped} unreadable, oddly named, or duplicate frames",
+                      stacklevel=2)
     unknown = sorted(set(df["fire_id"]) - set(split_of))
     if unknown:
         warnings.warn(f"{len(unknown)} fires not in {split_csv}; marked 'omitted'", stacklevel=2)

@@ -44,6 +44,21 @@ def test_build_index_skips_unreadable_jpeg(tmp_path):
     assert list(df["offset_s"]) == [0]
 
 
+def test_build_index_keeps_plain_name_when_offset_is_duplicated(tmp_path):
+    fire = tmp_path / "raw" / "figlib" / "20250801_BernardoFire_bl-n-mobo-c"
+    fire.mkdir(parents=True)
+    img = np.zeros((8, 8, 3), np.uint8)
+    cv2.imwrite(str(fire / "1754084234_+00060.jpg"), img)
+    cv2.imwrite(str(fire / "1754084114_%%2B00060.jpg"), img)
+    split_csv = tmp_path / "split.csv"
+    split_csv.write_text(
+        "fire_id,split\n20250801_BernardoFire_bl-n-mobo-c,test2\n", encoding="utf-8")
+    with pytest.warns(UserWarning, match="duplicate"):
+        df = build_index(tmp_path / "raw" / "figlib", split_csv)
+    assert len(df) == 1
+    assert df.iloc[0]["raw_path"].endswith("_+00060.jpg")
+
+
 def test_build_index_on_tiny_raw_tree(tmp_path):
     fire = tmp_path / "raw" / "figlib" / "20160604_FIRE_rm-n-mobo-c"
     fire.mkdir(parents=True)
