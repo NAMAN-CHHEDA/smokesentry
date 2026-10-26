@@ -1,5 +1,5 @@
 # SmokeSentry — Project Context
-_Last updated: 2026-10-26 13:10 PT (Ayush Gawai) — commit 9f5d5d9_
+_Last updated: 2026-10-26 13:20 PT (Ayush Gawai) — commit 4d5d544_
 
 <!--
 How to update (AGENTS.md rule 11): every commit that changes anything outside this file must also
@@ -11,7 +11,8 @@ real short sha. Results are copied from runs/*/metrics_*.json only, never typed 
 ## Current state
 - Works: full starter pipeline on fake data (C1→C8, app, detector, Grad-CAM), checked step by step in a fresh clone on 2026-10-26.
 - Works on real data: FIgLib index, MIL encoder, five temporal runs, and Grad-CAM on the check set. All of those finished on the RTX 5080 at 08:37 PT. The GPU is idle.
-- Blocked: D-Fire is not on disk. The OneDrive share returns 403 without a Microsoft login, so there is no mAP. Masks are still not public.
+- Running: D-Fire download and YOLO11s training on the RTX 5080. The author OneDrive link returns 403, so the images are the Hugging Face mirror `hanvithSai/gavin-dfire-raw` (Kaggle `shubhamkarande13/d-fire`, train and test folders). Train override is epochs 60, batch 16, workers 0.
+- Blocked: masks are still not public. There is no mAP until this detector run writes `smokesentry_meta.json`.
 - Design doc in the repo is still v1.0; the decisions below are not in it yet.
 
 ## Deadlines
@@ -70,7 +71,8 @@ Numbers are copied from `runs/*/metrics_*.json` only, never typed from memory.
 ## Change log
 | Date | Author | Commit | What changed |
 |---|---|---|---|
-| 2026-10-26 | Ayush Gawai | pending | Copied val metrics and pointing summaries into FOR THE REPORT. Pipeline finished 08:37 PT. Detector still skipped. |
+| 2026-10-26 | Ayush Gawai | pending | Detector train forwards a `workers` override. D-Fire is being fetched from the public Hugging Face mirror because the author OneDrive link returns 403. |
+| 2026-10-26 | Ayush Gawai | 4d5d544 | Copied val metrics and pointing summaries into FOR THE REPORT. Pipeline finished 08:37 PT. Detector was skipped. |
 | 2026-10-26 | Ayush Gawai | 9f5d5d9 | Copied `index/stats.json` into FOR THE REPORT. MIL encoder training was running on the RTX 5080. |
 | 2026-10-26 | Ayush Gawai | 0497849 | Two 2025 sequences store some offsets twice (`+` and `%%2B`). The index keeps the plain filename so frame_id stays unique. Those sequences are test2. |
 | 2026-10-26 | Ayush Gawai | 6abc1f7 | The frame index skips a JPEG PIL cannot open instead of aborting. One such file is `20231110.112257-Border36Fire-om-w-mobo-c/1699646403_+02226.jpg`. |
@@ -98,7 +100,7 @@ Numbers are copied from `runs/*/metrics_*.json` only, never typed from memory.
 2. Naman: replace the CODEOWNERS placeholders with real usernames and protect `main` (PRs only, 1 approval, CI must pass).
 3. Ayush: data, MIL encoder, temporal val table, and Grad-CAM finished on the GPU machine. D-Fire is the missing piece. `docs/data_notes.md` is not edited in this pass.
 4. Manav: the status-report MIL run is `encoder-mnv3l-s0-20261026` on the GPU machine (early stop epoch 6). Features are in `features/mnv3l-v1`.
-5. Mansi: D-Fire is not on the machine (OneDrive returns 403). Download it, then `prepare_dfire` and MV-2.
+5. Mansi: D-Fire images are the Hugging Face mirror of the Kaggle copy, downloading on the GPU machine now. YOLO11s train is epochs 60, batch 16, workers 0.
 6. Naman: design doc v1.1 PR with the decisions and fixes above. none-T1 and LSTM-T2 already have val metrics on `ag/real-data`.
 7. All: status report by Wed Oct 28, 4:59 pm PT; every number from a C8 file.
 

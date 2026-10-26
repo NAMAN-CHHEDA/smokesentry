@@ -138,6 +138,8 @@ def train_stage(cfg: DictConfig, data_root: str | Path | None = None,
             model = YOLO(str(cfg.model))
             kwargs = dict(epochs=int(cfg.epochs), imgsz=int(cfg.imgsz), batch=int(cfg.batch),
                           patience=int(cfg.patience))
+            if cfg.get("workers") is not None:
+                kwargs["workers"] = int(cfg.workers)
             if cfg.lr0 is not None:
                 kwargs["lr0"] = float(cfg.lr0)
             model.train(data=str(data_yaml), seed=int(cfg.seed), project=str(runs), name=name,
