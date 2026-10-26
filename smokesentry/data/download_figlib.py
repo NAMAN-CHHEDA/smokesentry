@@ -283,8 +283,10 @@ def main(argv: list[str] | None = None) -> None:
     args = ap.parse_args(argv)
     counts = download(args.data_root, args.fires, args.dry_run, args.source)
     print(counts)
-    if counts["error"]:
+    if counts["error"] and counts["done"] + counts["skipped"] == 0:
         raise SystemExit(f"{counts['error']} downloads failed")
+    if counts["error"]:
+        print(f"{counts['error']} downloads failed; continuing with the fires on disk")
 
 
 if __name__ == "__main__":
