@@ -1,0 +1,19 @@
+# Stage 1: YOLO11s on D-Fire (owner: Mansi). Design doc sections 4.7 and 8.4.
+run_name: det-yolo11s-dfire          # run folder: runs/{run_name}-s{seed}
+model: yolo11s.pt                    # COCO-pretrained (Ultralytics downloads it on first use)
+dataset: dfire                       # data yaml: $SMOKESENTRY_DATA/yolo/dfire/dfire_data.yaml
+imgsz: 640
+epochs: 100
+patience: 20
+batch: 32
+seed: 0
+lr0: null                            # null = Ultralytics default
+eval_split: test                     # D-Fire official test split, after training
+val_fraction: 0.1                    # validation = 10% of train, seed 255, saved as a file list
+val_seed: 255
+smoke_test:                          # laptop CPU: 1 epoch on 20 fake images, no weight download
+  model: yolo11n.yaml
+  epochs: 1
+  imgsz: 320
+  batch: 4
+  n_images: 20

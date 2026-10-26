@@ -1,0 +1,9 @@
+# Template. smokesentry.detector.prepare_dfire writes the resolved copy (absolute path filled in)
+# to $SMOKESENTRY_DATA/yolo/dfire/dfire_data.yaml; Ultralytics reads that copy.
+path: "{dataset_dir}"
+train: train.txt
+val: val.txt
+test: test.txt
+names:
+  0: smoke
+  1: fire

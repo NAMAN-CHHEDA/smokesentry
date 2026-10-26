@@ -1,0 +1,22 @@
+# Stage 2: fine-tune the D-Fire detector on FIgLib boxes (owner: Mansi). Design doc section 8.4.
+# Smoke only; keep the 2-class head (class 1 "fire" is simply unused).
+run_name: det-yolo11s-figlib
+model: runs/det-yolo11s-dfire-s0/weights/best.pt   # stage-1 weights
+dataset: figlib                      # data yaml: $SMOKESENTRY_DATA/yolo/figlib/figlib_data.yaml
+imgsz: 1024
+epochs: 50
+patience: 15
+batch: 8
+seed: 0
+lr0: 0.001
+eval_split: null
+neg_ratio: 1.0                       # negatives subsampled to about 1:1 with positives
+neg_seed: 255
+min_area_kept: 0.5                   # drop boxes with < 50% of their area left after the crop
+predict_conf: 0.05                   # C6 keeps smoke boxes above conf 0.05
+smoke_test:
+  model: yolo11n.yaml
+  epochs: 1
+  imgsz: 320
+  batch: 4
+  n_images: 20
