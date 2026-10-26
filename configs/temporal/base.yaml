@@ -8,6 +8,7 @@ d: 128
 use_dt_feature: true        # fairness rule: every temporal model sees dt as a feature
 cfc_timespans: true         # CfC also integrates over dt
 dt_clip_min: 10.0
+run_tag: null               # e.g. nots / nodt / mean for E3-E4 ablations; goes into run_id
 
 seed: 0
 epochs: 30

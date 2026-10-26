@@ -3,6 +3,7 @@ import pytest
 import torch
 
 from smokesentry import contracts, paths
+from smokesentry.eval.report_tables import group_id
 from smokesentry.temporal.predict import predict_split, write_preds
 from smokesentry.temporal.train import load_config, make_run_id, train
 
@@ -13,6 +14,9 @@ def test_config_merge_and_run_id():
     assert cfg.pos_weight_img == 5 and cfg.pos_weight_tile == 40
     assert make_run_id(cfg, "20261101") == "temporal-cfc-fake-mnv3l-T8-s2-20261101"
     assert load_config(["temporal=none"]).T == 1
+    abl = load_config(["temporal=cfc", "T=8", "encoder_id=fake-mnv3l", "seed=2", "run_tag=nots"])
+    assert make_run_id(abl, "20261101") == "temporal-cfc-fake-mnv3l-T8-nots-s2-20261101"
+    assert group_id(make_run_id(abl, "20261101")) == "temporal-cfc-fake-mnv3l-T8-nots"
     with pytest.raises(ValueError, match="unknown temporal kind"):
         load_config(["temporal=xyz"])
 

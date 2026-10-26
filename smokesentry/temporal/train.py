@@ -46,7 +46,14 @@ def load_config(overrides: list[str] | None = None) -> DictConfig:
 
 
 def make_run_id(cfg: DictConfig, date: str | None = None) -> str:
-    return (f"temporal-{cfg.temporal}-{cfg.encoder_id}-T{cfg.T}-s{cfg.seed}-"
+    """temporal-{temporal}-{encoder_id}-T{T}[-{run_tag}]-s{seed}-{yyyymmdd}.
+
+    run_tag (e.g. "nots" for cfc_timespans=false) keeps ablation runs from overwriting the
+    main run with the same temporal/T/seed; it sits before the seed so report_tables still groups
+    seeds together.
+    """
+    tag = f"-{cfg.run_tag}" if cfg.get("run_tag") else ""
+    return (f"temporal-{cfg.temporal}-{cfg.encoder_id}-T{cfg.T}{tag}-s{cfg.seed}-"
             f"{date or today_yyyymmdd()}")
 
 
@@ -116,6 +123,8 @@ def train(cfg: DictConfig, data_root: str | Path | None = None,
 
     run_id = make_run_id(cfg)
     run = paths.run_dir(run_id, runs_root)
+    if (run / "best.pt").exists():
+        print(f"WARNING: overwriting existing run {run} (set run_tag=... to keep both)")
     run.mkdir(parents=True, exist_ok=True)
     resolved = OmegaConf.to_container(cfg, resolve=True)
     resolved.update(run_id=run_id, D=meta["D"], git_commit=get_git_commit(),
