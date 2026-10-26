@@ -1,0 +1,3 @@
+# No temporal model: the aggregator sees only the current frame (E2 baseline, T = 1).
+temporal: none
+T: 1

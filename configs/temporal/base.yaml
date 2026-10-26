@@ -1,0 +1,27 @@
+# Temporal head shared defaults (owner: Naman). Design doc section 8.3.
+# Merge order: base.yaml -> {temporal}.yaml -> CLI overrides (key=value).
+encoder_id: mnv3l-v1
+temporal: lstm              # none | lstm | gru | cfc
+aggregator: transformer     # transformer | mean | max
+T: 4
+d: 128
+use_dt_feature: true        # fairness rule: every temporal model sees dt as a feature
+cfc_timespans: true         # CfC also integrates over dt
+dt_clip_min: 10.0
+
+seed: 0
+epochs: 30
+lr: 1.0e-3
+weight_decay: 1.0e-2
+grad_clip: 1.0
+batch_size: 64
+patience: 5                 # early stop on val F1
+val_threshold: 0.5
+pos_weight_img: 5
+pos_weight_tile: 40
+tile_loss_weight: 1.0
+num_workers: 0
+
+smoke_test:
+  epochs: 2
+  max_batches: 3

@@ -1,0 +1,3 @@
+# Closed-form continuous-time network (ncps.torch.CfC) with dt as integration time.
+temporal: cfc
+cfc_timespans: true
