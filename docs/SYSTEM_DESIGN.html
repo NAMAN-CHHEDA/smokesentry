@@ -1,0 +1,1405 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SmokeSentry System Design</title>
+<style>
+:root{
+  --bg:#fbfaf7; --panel:#ffffff; --ink:#1d1d1b; --ink2:#55534e; --line:#e3e0d8; --soft:#f2f0ea;
+  --accent:#c2410c; --accent-soft:#fdeee6; --code:#f4f2ec; --codeink:#2a2a28;
+  --ayush:#2563eb; --manav:#0f766e; --naman:#c2410c; --mansi:#7c3aed; --all:#55534e;
+  --good:#15803d; --warn:#b45309; --bad:#b91c1c;
+  --mono: ui-monospace, SFMono-Regular, "Cascadia Code", Menlo, Consolas, monospace;
+  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, Helvetica, Arial, sans-serif;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#151513; --panel:#1d1d1a; --ink:#ecebe6; --ink2:#a9a69d; --line:#34332e; --soft:#24231f;
+    --accent:#fb923c; --accent-soft:#3a2416; --code:#22211d; --codeink:#e8e6df;
+    --ayush:#60a5fa; --manav:#2dd4bf; --naman:#fb923c; --mansi:#a78bfa; --all:#a9a69d;
+    --good:#4ade80; --warn:#fbbf24; --bad:#f87171;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#151513; --panel:#1d1d1a; --ink:#ecebe6; --ink2:#a9a69d; --line:#34332e; --soft:#24231f;
+  --accent:#fb923c; --accent-soft:#3a2416; --code:#22211d; --codeink:#e8e6df;
+  --ayush:#60a5fa; --manav:#2dd4bf; --naman:#fb923c; --mansi:#a78bfa; --all:#a9a69d;
+  --good:#4ade80; --warn:#fbbf24; --bad:#f87171;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:15.5px/1.6 var(--sans);-webkit-font-smoothing:antialiased}
+a{color:var(--accent)}
+.layout{display:grid;grid-template-columns:260px minmax(0,1fr);max-width:1280px;margin:0 auto}
+nav.toc{position:sticky;top:0;height:100vh;overflow:auto;padding:28px 18px 40px 24px;border-right:1px solid var(--line);font-size:13.5px}
+nav.toc .brand{font-weight:700;font-size:15px;margin-bottom:4px}
+nav.toc .sub{color:var(--ink2);font-size:12.5px;margin-bottom:18px}
+nav.toc ol{list-style:none;padding:0;margin:0;counter-reset:t}
+nav.toc li{margin:2px 0}
+nav.toc a{color:var(--ink2);text-decoration:none;display:block;padding:3px 8px;border-radius:6px}
+nav.toc a:hover{background:var(--soft);color:var(--ink)}
+nav.toc .grp{margin:14px 0 4px 8px;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink2);font-weight:600}
+main{padding:40px 56px 120px;min-width:0}
+header.doc{border-bottom:1px solid var(--line);padding-bottom:24px;margin-bottom:12px}
+header.doc .eyebrow{font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:var(--accent);font-weight:700}
+h1{font-size:34px;line-height:1.15;margin:8px 0 10px;letter-spacing:-.01em}
+h2{font-size:24px;margin:56px 0 8px;padding-top:12px;letter-spacing:-.005em;scroll-margin-top:16px}
+h2 .num{color:var(--ink2);font-weight:500;margin-right:8px}
+h3{font-size:18px;margin:32px 0 6px;scroll-margin-top:16px}
+h4{font-size:15.5px;margin:22px 0 4px}
+p{margin:8px 0 12px;max-width:78ch}
+.lead{font-size:17px;color:var(--ink);max-width:78ch}
+.muted{color:var(--ink2)}
+ul,ol{max-width:80ch;padding-left:22px}
+li{margin:3px 0}
+table{border-collapse:collapse;width:100%;margin:12px 0 18px;font-size:14px;background:var(--panel)}
+th,td{border:1px solid var(--line);padding:8px 10px;text-align:left;vertical-align:top}
+th{background:var(--soft);font-weight:600}
+td:first-child{min-width:68px}
+td code,li code,p code{font-size:12.8px}
+.tablewrap{overflow-x:auto}
+code{font-family:var(--mono);background:var(--code);color:var(--codeink);padding:1px 5px;border-radius:4px}
+pre{position:relative;background:var(--code);color:var(--codeink);border:1px solid var(--line);border-radius:10px;padding:14px 16px;overflow:auto;font:12.8px/1.55 var(--mono);margin:10px 0 18px}
+pre code{background:none;padding:0}
+.copy{position:absolute;top:8px;right:8px;font:12px var(--sans);border:1px solid var(--line);background:var(--panel);color:var(--ink2);border-radius:6px;padding:3px 8px;cursor:pointer}
+.copy:hover{color:var(--ink)}
+.meta{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin:18px 0 6px}
+.meta div{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:13.5px}
+.meta b{display:block;font-size:11.5px;color:var(--ink2);text-transform:uppercase;letter-spacing:.06em;font-weight:600}
+.callout{border:1px solid var(--line);border-left:4px solid var(--accent);background:var(--panel);border-radius:8px;padding:12px 16px;margin:14px 0}
+.callout.warn{border-left-color:var(--warn)}
+.callout.good{border-left-color:var(--good)}
+.callout.bad{border-left-color:var(--bad)}
+.callout .t{font-weight:700;margin-bottom:2px}
+.prompt{border:1px dashed var(--accent);background:var(--accent-soft);border-radius:10px;padding:14px 16px;margin:14px 0;position:relative}
+.prompt .t{font-weight:700;font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--accent);margin-bottom:6px}
+.prompt pre{background:var(--panel)}
+.owner{display:inline-block;font-size:12px;font-weight:700;padding:1px 8px;border-radius:999px;border:1.5px solid currentColor;line-height:1.6;white-space:nowrap}
+.o-ayush{color:var(--ayush)} .o-manav{color:var(--manav)} .o-naman{color:var(--naman)} .o-mansi{color:var(--mansi)} .o-all{color:var(--all)}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px;margin:12px 0 18px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.card h4{margin:6px 0 4px}
+.card p{margin:4px 0;font-size:14px}
+.diagram{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px;margin:14px 0 6px;overflow-x:auto}
+.diagram svg{display:block;width:100%;min-width:640px;height:auto}
+.caption{font-size:13px;color:var(--ink2);margin:4px 0 18px}
+.dod{list-style:none;padding-left:0}
+.dod li{padding-left:26px;position:relative}
+.dod li:before{content:"";position:absolute;left:2px;top:6px;width:13px;height:13px;border:1.5px solid var(--ink2);border-radius:3px}
+details{border:1px solid var(--line);border-radius:10px;background:var(--panel);padding:8px 14px;margin:10px 0}
+details summary{cursor:pointer;font-weight:600}
+.themebtn{position:fixed;top:14px;right:16px;font:12.5px var(--sans);border:1px solid var(--line);background:var(--panel);color:var(--ink2);border-radius:8px;padding:5px 10px;cursor:pointer;z-index:5}
+svg text{font-family:var(--sans)}
+svg .bx{fill:var(--panel);stroke:var(--ink2);stroke-width:1.2}
+svg .bx-acc{fill:var(--accent-soft);stroke:var(--accent);stroke-width:2}
+svg .nm{fill:var(--ink);font-weight:600;font-size:13px}
+svg .bd{fill:var(--ink2);font-size:11.5px}
+svg .ln{stroke:var(--ink2);stroke-width:1.2;fill:none}
+svg .lbl{fill:var(--ink2);font-size:11px}
+svg .arrowhead{fill:var(--ink2)}
+@media (max-width:900px){
+  .layout{grid-template-columns:1fr}
+  nav.toc{position:static;height:auto;border-right:none;border-bottom:1px solid var(--line)}
+  main{padding:24px 16px 80px}
+  h1{font-size:28px}
+}
+@media print{nav.toc,.themebtn,.copy{display:none}.layout{display:block}main{padding:0}}
+</style>
+</head>
+<body>
+<button class="themebtn" id="themebtn" type="button">Toggle theme</button>
+<div class="layout">
+<nav class="toc" aria-label="Contents">
+  <div class="brand">SmokeSentry</div>
+  <div class="sub">System Design v1.0 · Oct 24, 2026</div>
+  <div class="grp">Start here</div>
+  <ol>
+    <li><a href="#how">1. How to use this document</a></li>
+    <li><a href="#overview">2. Project in one page</a></li>
+    <li><a href="#arch">3. Architecture</a></li>
+  </ol>
+  <div class="grp">Build</div>
+  <ol>
+    <li><a href="#data">4. Data</a></li>
+    <li><a href="#repo">5. Repository layout</a></li>
+    <li><a href="#setup">6. Environment and setup</a></li>
+    <li><a href="#contracts">7. Interface contracts</a></li>
+  </ol>
+  <div class="grp">Components</div>
+  <ol>
+    <li><a href="#c-data">8.1 Data + eval + app · Ayush</a></li>
+    <li><a href="#c-encoder">8.2 Tile encoder · Manav</a></li>
+    <li><a href="#c-temporal">8.3 Temporal + alarm · Naman</a></li>
+    <li><a href="#c-detector">8.4 Detector + XAI · Mansi</a></li>
+  </ol>
+  <div class="grp">Run</div>
+  <ol>
+    <li><a href="#experiments">9. Experiment matrix</a></li>
+    <li><a href="#eval">10. Evaluation</a></li>
+    <li><a href="#app">11. App and API</a></li>
+  </ol>
+  <div class="grp">Team</div>
+  <ol>
+    <li><a href="#git">12. Git workflow</a></li>
+    <li><a href="#agents">13. Working with AI agents</a></li>
+    <li><a href="#timeline">14. Timeline</a></li>
+    <li><a href="#report">15. Status report checklist</a></li>
+    <li><a href="#risks">16. Risks and open questions</a></li>
+    <li><a href="#glossary">17. Glossary</a></li>
+  </ol>
+</nav>
+
+<main>
+<header class="doc">
+  <div class="eyebrow">DATA 255 · Group 6 · System design</div>
+  <h1>SmokeSentry: system design and build guide</h1>
+  <p class="lead">This is the single source of truth for how we build SmokeSentry: what every stage does, the exact files that pass between stages, who owns what, and the order of work. Model choices come from our research review and are fixed here; change them only through a pull request that edits this document.</p>
+  <div class="meta">
+    <div><b>Version</b>1.0 (draft for team review)</div>
+    <div><b>Date</b>Saturday, Oct 24, 2026</div>
+    <div><b>Team</b>Ayush Gawai · Manav Patel · Naman Chheda · Mansi Verma</div>
+    <div><b>Next deadline</b>Status report, Wed Oct 28, 4:59 pm</div>
+  </div>
+  <p class="muted">Companion document: <a href="https://claude.ai/artifact/QoHeqKkPArRhKjpVeQPZrf">SmokeSentry: Model Validation &amp; Literature Review</a> (why each model was chosen, with sources).</p>
+</header>
+
+<!-- ============================================================ -->
+<h2 id="how"><span class="num">1</span>How to use this document</h2>
+<p>Read sections 1 to 3 and 7 fully. Then read your own component in section 8. Everything else is reference.</p>
+<div class="cards">
+  <div class="card"><span class="owner o-all">Humans</span><h4>Before you code</h4><p>Know your inputs and outputs from section 7. If you produce or read a file that another person depends on, its format is already fixed there.</p></div>
+  <div class="card"><span class="owner o-all">AI agents</span><h4>Before your agent codes</h4><p>Give Claude Code or Cursor this file plus the repo's <code>AGENTS.md</code>. Each component in section 8 ends with a ready prompt you can paste.</p></div>
+  <div class="card"><span class="owner o-all">Changes</span><h4>When something must change</h4><p>Open a PR that edits <code>docs/SYSTEM_DESIGN.html</code> and <code>smokesentry/contracts.py</code> together. All four of us approve contract changes.</p></div>
+</div>
+<div class="callout">
+  <div class="t">Three rules that prevent most integration pain</div>
+  <ol>
+    <li><b>Contracts are law.</b> File formats, shapes, dtypes and column names in section 7 do not change without a team-approved PR.</li>
+    <li><b>One source for constants.</b> Tile size, stride, crop, image size and split membership live in <code>smokesentry/data/tiling.py</code> and <code>data/splits/</code>. Never retype them.</li>
+    <li><b>Build against fakes first.</b> Every downstream owner can start today using <code>scripts/make_fake_data.py</code>, which writes contract-valid synthetic files. You never wait on another person to start coding.</li>
+  </ol>
+</div>
+
+<!-- ============================================================ -->
+<h2 id="overview"><span class="num">2</span>Project in one page</h2>
+<p><b>Goal.</b> Detect wildfire smoke in HPWREN mountaintop camera images within minutes of ignition, with fewer cloud false alarms than single-frame models, and show the user where and why.</p>
+<p><b>Core research question.</b> Does a liquid network (CfC) confirm smoke over time better than an LSTM or GRU, especially when camera frames arrive at irregular intervals? Secondary: is a self-supervised transformer encoder (DINOv2) worth its cost over MobileNetV3 for tiles of distant smoke?</p>
+<div class="tablewrap"><table>
+<tr><th>What we deliver</th><th>What it proves</th><th>Graded weight</th></tr>
+<tr><td>Trained tile encoders (MobileNetV3-Large, DINOv2 ViT-S/14)</td><td>CNN vs transformer trade-off on smoke tiles</td><td>High: course topics weeks 3, 8, 10</td></tr>
+<tr><td>Temporal models (none, LSTM, GRU, CfC) × window T = 1, 2, 4, 8</td><td>Whether temporal confirmation and liquid networks reduce cloud false alarms and detection time</td><td>High: weeks 4, 7, 11; the novelty claim</td></tr>
+<tr><td>Cross-tile transformer aggregator</td><td>Spatial context matters (SmokeyNet ablation)</td><td>Medium</td></tr>
+<tr><td>YOLO11s detector (D-Fire, then FIgLib boxes)</td><td>Localization; single-frame detector baseline</td><td>Medium: week 8</td></tr>
+<tr><td>Grad-CAM / Grad-CAM++ with a pointing check</td><td>Explanations that are measured, not just shown</td><td>Medium: week 12</td></tr>
+<tr><td>Evaluation harness + replay web app</td><td>Comparable metrics; a working demo</td><td>Low: the professor said UI is not graded, so keep it thin</td></tr>
+</table></div>
+<div class="callout warn">
+  <div class="t">Non-goals (do not spend time here before Nov 18)</div>
+  <p>A polished React dashboard, user accounts, email or Discord notifications, mobile layouts, cloud deployment beyond a single free host, and live HPWREN polling. These come only after every model result is in.</p>
+</div>
+<p><b>Benchmarks to beat or match</b> on the 62 FIgLib test fires: SmokeyNet 82.59 F1 and 3.12 min time to detection (Dewangan et al., 2022); Wang et al. (2025) 84.05 F1 and 2.26 min with two frames.</p>
+
+<!-- ============================================================ -->
+<h2 id="arch"><span class="num">3</span>Architecture</h2>
+<p>A frame flows down the main path to an alarm. The detector and Grad-CAM run beside it and feed only the app. The encoder runs once per frame and its output is cached, so every temporal experiment reads saved features and never re-runs the image model.</p>
+<div class="diagram">
+<svg viewBox="0 0 900 640" role="img" aria-label="SmokeSentry pipeline: the alarm comes from the tiled classifier path; YOLO and Grad-CAM only feed the app">
+  <defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="arrowhead"/></marker></defs>
+  <text x="24" y="30" class="nm" style="font-size:15px">The alarm comes from the tiled classifier path; YOLO and Grad-CAM only feed the app</text>
+  <g class="ln">
+    <path d="M220 112V136" marker-end="url(#ah)"/>
+    <path d="M220 196V220" marker-end="url(#ah)"/>
+    <path d="M220 280V328" marker-end="url(#ah)"/>
+    <path d="M220 388V412" marker-end="url(#ah)"/>
+    <path d="M220 472V496" marker-end="url(#ah)"/>
+    <path d="M400 82H690V136" marker-end="url(#ah)"/>
+    <path d="M400 250H520" marker-end="url(#ah)"/>
+    <path d="M690 296V496" marker-end="url(#ah)"/>
+    <path d="M400 526H520" marker-end="url(#ah)"/>
+    <path d="M220 556V580" marker-end="url(#ah)"/>
+  </g>
+  <text x="560" y="74" class="lbl">full frame (C1)</text>
+  <text x="232" y="300" class="lbl">C4 feature cache: [N, 45, D] per fire</text>
+  <text x="232" y="316" class="lbl">computed once per encoder</text>
+  <text x="410" y="242" class="lbl">tiles + model</text>
+  <text x="410" y="518" class="lbl">C5 preds</text>
+  <!-- main column -->
+  <rect x="40" y="52" width="360" height="60" rx="10" class="bx"/>
+  <text x="56" y="76" class="nm">1 · Frame index + preprocessing · Ayush</text>
+  <text x="56" y="96" class="bd">resize 1392×1856, crop top 352 rows → 1040×1856 (C1)</text>
+  <rect x="40" y="136" width="360" height="60" rx="10" class="bx"/>
+  <text x="56" y="160" class="nm">2 · Tiling + tile labels · Ayush</text>
+  <text x="56" y="180" class="bd">45 tiles of 224×224, stride 204, 5 rows × 9 cols (C2, C3)</text>
+  <rect x="40" y="220" width="360" height="60" rx="10" class="bx"/>
+  <text x="56" y="244" class="nm">3 · Tile encoder · Manav</text>
+  <text x="56" y="264" class="bd">MobileNetV3-Large (D=960) vs DINOv2 ViT-S/14 (D=384)</text>
+  <rect x="40" y="328" width="360" height="60" rx="10" class="bx-acc"/>
+  <text x="56" y="352" class="nm">4 · Temporal model per tile · Naman</text>
+  <text x="56" y="372" class="bd" style="fill:var(--ink)">none · LSTM · GRU · CfC, last T frames + time gaps</text>
+  <rect x="40" y="412" width="360" height="60" rx="10" class="bx"/>
+  <text x="56" y="436" class="nm">5 · Cross-tile aggregator + heads · Naman</text>
+  <text x="56" y="456" class="bd">2-layer transformer over 45 tiles + CLS → p(smoke)</text>
+  <rect x="40" y="496" width="360" height="60" rx="10" class="bx"/>
+  <text x="56" y="520" class="nm">6 · Predictions + alarm rule · Naman</text>
+  <text x="56" y="540" class="bd">alert when p ≥ θ for k frames in a row (C5)</text>
+  <rect x="40" y="580" width="360" height="44" rx="10" class="bx"/>
+  <text x="56" y="607" class="nm">7 · Evaluation harness · Ayush → C8 metrics</text>
+  <!-- side column -->
+  <rect x="520" y="136" width="340" height="160" rx="10" class="bx"/>
+  <text x="536" y="160" class="nm">Localize + explain · Mansi</text>
+  <text x="536" y="182" class="bd">YOLO11s: D-Fire, then FIgLib training boxes</text>
+  <text x="536" y="200" class="bd">→ C6 detections (boxes per frame)</text>
+  <text x="536" y="224" class="bd">Grad-CAM / Grad-CAM++ on the tile encoder</text>
+  <text x="536" y="242" class="bd">→ C7 frame heatmaps</text>
+  <text x="536" y="266" class="bd">Shown in the app; never decides the alarm.</text>
+  <text x="536" y="284" class="bd">Detector is also a single-frame baseline in C8.</text>
+  <rect x="520" y="496" width="340" height="80" rx="10" class="bx"/>
+  <text x="536" y="520" class="nm">Replay app + API · Ayush</text>
+  <text x="536" y="540" class="bd">FastAPI + one static page; replays test fires</text>
+  <text x="536" y="558" class="bd">timeline, tile grid, boxes, heatmap (C9)</text>
+</svg>
+</div>
+<p class="caption">Contracts C1 to C9 are defined in section 7. The highlighted stage is the core research comparison.</p>
+
+<h3>Stage summary</h3>
+<div class="tablewrap"><table>
+<tr><th>#</th><th>Stage</th><th>Owner</th><th>Trained?</th><th>Reads</th><th>Writes</th></tr>
+<tr><td>1</td><td>Frame index, splits, preprocessing</td><td><span class="owner o-ayush">Ayush</span></td><td>No</td><td>Raw FIgLib</td><td>C1 frame index, processed frames</td></tr>
+<tr><td>2</td><td>Tiling, tile labels</td><td><span class="owner o-ayush">Ayush</span></td><td>No</td><td>C1, FIgLib annotations</td><td>C2 grid constants, C3 tile labels</td></tr>
+<tr><td>3</td><td>Tile encoder</td><td><span class="owner o-manav">Manav</span></td><td>Yes</td><td>Processed frames, C3</td><td>Encoder checkpoints, C4 feature cache</td></tr>
+<tr><td>4–6</td><td>Temporal model, aggregator, alarm</td><td><span class="owner o-naman">Naman</span></td><td>Yes</td><td>C4</td><td>C5 predictions, alarm events</td></tr>
+<tr><td>—</td><td>Detector</td><td><span class="owner o-mansi">Mansi</span></td><td>Yes</td><td>D-Fire, raw FIgLib + boxes</td><td>C6 detections</td></tr>
+<tr><td>—</td><td>Explanations</td><td><span class="owner o-mansi">Mansi</span></td><td>No</td><td>Encoder checkpoint, processed frames</td><td>C7 heatmaps, pointing score</td></tr>
+<tr><td>7</td><td>Evaluation</td><td><span class="owner o-ayush">Ayush</span></td><td>No</td><td>C5, C6, C7</td><td>C8 metrics, report tables</td></tr>
+<tr><td>—</td><td>App</td><td><span class="owner o-ayush">Ayush</span></td><td>No</td><td>C1, C5, C6, C7</td><td>C9 API</td></tr>
+</table></div>
+
+<h3>Why this shape (from the research review)</h3>
+<ul>
+  <li><b>Tiles, not whole frames.</b> Early smoke covers a tiny part of a 2048-pixel frame. SmokeyNet showed tiling plus tile-level supervision is what lets a classifier see it.</li>
+  <li><b>Cross-tile aggregator is required.</b> In SmokeyNet's ablation, a ViT across tiles gave more gain than the LSTM. Without it, both our LSTM and CfC would look weak for the wrong reason.</li>
+  <li><b>Cache features, then compare temporal models.</b> Holding the encoder fixed isolates the temporal question and makes 30+ temporal runs cheap.</li>
+  <li><b>Detector beside, not in, the decision path.</b> D-Fire scenes differ from HPWREN; detectors alone were slower to alarm in published comparisons.</li>
+</ul>
+
+<!-- ============================================================ -->
+<h2 id="data"><span class="num">4</span>Data</h2>
+<p>FIgLib is the only dataset the decision path trains and is evaluated on. D-Fire trains the detector's first stage. Live HPWREN images are used only by the app, at the end.</p>
+
+<h3>4.1 FIgLib at a glance</h3>
+<div class="tablewrap"><table>
+<tr><th>Property</th><th>Value</th><th>Why it matters</th></tr>
+<tr><td>Source</td><td><a href="https://www.hpwren.ucsd.edu/FIgLib/">hpwren.ucsd.edu/FIgLib</a>, sequences under <code>HPWREN-FIgLib-Data/</code></td><td>Public; credit "http://hpwren.ucsd.edu/" in anything we publish</td></tr>
+<tr><td>Sequences</td><td>315 fires, 101 cameras, 30 stations, Jun 2016 to Jul 2021 (archive may now hold later fires)</td><td>Split by fire, never by frame</td></tr>
+<tr><td>Frames per fire</td><td>About 81: 40 min before to 40 min after the first visible plume, about 60 s apart</td><td>Negatives and positives come from the same camera view</td></tr>
+<tr><td>Missing frames</td><td>114 fires miss 6.6 images on average</td><td>Time gaps are irregular; CfC takes the real gap as input</td></tr>
+<tr><td>Image size</td><td>1536×2048 or 2048×3072 (H×W)</td><td>Everything is resized to one size before tiling</td></tr>
+<tr><td>Annotations</td><td>Contour masks and boxes for 144 fires (the training fires); about 20% of positive images lack masks</td><td>Tile labels exist only for training fires</td></tr>
+<tr><td>Usable split (SmokeyNet)</td><td>144 train / 64 val / 62 test fires; 45 omitted (night, black and white, unclear)</td><td>We reuse it for comparable numbers</td></tr>
+</table></div>
+
+<h3>4.2 Folder and filename format</h3>
+<p>Each fire is a folder named <code>YYYYMMDD_FireName_camera</code>, for example <code>20170708_Whittier_syp-n-mobo-c</code>: the Whittier Fire on July 8, 2017, seen from Santa Ynez Peak facing north, color imager. A trailing <code>-m</code> means the monochrome imager. Each image is named <code>{epoch_seconds}_{offset_seconds}.jpg</code>, where the offset is seconds from the first visible plume.</p>
+<pre><code>20160604_FIRE_rm-n-mobo-c/1465063980_-01620.jpg
+  fire_id   = "20160604_FIRE_rm-n-mobo-c"   # the folder name, used everywhere as the key
+  epoch_s   = 1465063980                    # Unix time of capture
+  offset_s  = -1620                         # 27 minutes before the plume became visible
+  camera    = "rm-n-mobo-c"                 # text after the last underscore of the folder name</code></pre>
+<pre><code># smokesentry/data/build_index.py (reference parser)
+import re
+from pathlib import Path
+
+FNAME_RE = re.compile(r"^(?P&lt;epoch&gt;\d+)_(?P&lt;offset&gt;[+-]?\d+)\.jpg$")
+
+def parse_frame(path: Path) -&gt; dict:
+    m = FNAME_RE.match(path.name)
+    if m is None:
+        raise ValueError(f"Unexpected FIgLib filename: {path.name}")
+    fire_id = path.parent.name
+    return {
+        "fire_id": fire_id,
+        "camera": fire_id.rsplit("_", 1)[-1],
+        "epoch_s": int(m["epoch"]),
+        "offset_s": int(m["offset"]),
+    }</code></pre>
+
+<h3>4.3 Labels</h3>
+<ul>
+  <li><b>Frame label:</b> <code>label = 1</code> if <code>offset_s &gt;= 0</code>, else <code>0</code>. Frame 0 is the first image where the plume is visible. <span class="owner o-ayush">Ayush</span> confirms this boundary against SmokeyNet's data code in task D-0 before anyone trains.</li>
+  <li><b>Tile label (training fires only):</b> fill the smoke contour polygon, apply the same resize and crop as the image, count smoke pixels in each 224×224 tile. Positive if the count is greater than 250 (0.5% of the tile). If a positive frame has only a box, fill the box instead. If it has neither, all 45 tile labels are <code>-1</code> (unknown) and the frame is skipped for tile loss.</li>
+  <li><b>Negative frames, any split:</b> all 45 tiles are <code>0</code>, because a pre-ignition frame has no smoke anywhere.</li>
+  <li><b>Positive frames in val, test and check:</b> all tiles <code>-1</code> unless annotations exist. Headline metrics are image level.</li>
+</ul>
+
+<h3>4.4 Splits</h3>
+<div class="tablewrap"><table>
+<tr><th>Split</th><th>Fires</th><th>Used for</th><th>Rule</th></tr>
+<tr><td><code>train</code></td><td>134</td><td>Training every model</td><td>SmokeyNet's 144 training fires minus the check set</td></tr>
+<tr><td><code>check</code></td><td>10</td><td>Grad-CAM pointing test, detector box mAP on FIgLib</td><td>Chosen once from the 144 annotated fires with seed 255; never trained on by any model</td></tr>
+<tr><td><code>val</code></td><td>64</td><td>Early stopping, thresholds θ and k, hyperparameters</td><td>SmokeyNet list</td></tr>
+<tr><td><code>test</code></td><td>62</td><td>Final numbers only, run once per finished model</td><td>SmokeyNet list; nobody tunes on it</td></tr>
+<tr><td><code>omitted</code></td><td>45</td><td>Nothing</td><td>Kept in the index with this label so counts add up to 315</td></tr>
+</table></div>
+<p>The list comes from SmokeyNet's published split (<a href="https://gitlab.nrp-nautilus.io/-/snippets/63">gitlab.nrp-nautilus.io/-/snippets/63</a>) and is committed once as <code>data/splits/figlib_split_v1.csv</code> with columns <code>fire_id,split</code>. Removing 10 fires from training is a small, deliberate deviation from SmokeyNet; state it in the report.</p>
+
+<h3>4.5 Preprocessing</h3>
+<ol>
+  <li>Read the JPEG as RGB.</li>
+  <li>Resize to width 1856, height 1392 with <code>cv2.INTER_AREA</code>. Cameras with a 3:2 aspect ratio get slightly squeezed; SmokeyNet does the same.</li>
+  <li>Crop rows 352 to 1391 (keep the bottom 1040 rows). The top band is mostly sky, where clouds sit.</li>
+  <li>Save to <code>$SMOKESENTRY_DATA/processed/frames/{fire_id}/{offset_s}.jpg</code> at JPEG quality 95. Every model reads these files, never the raw ones.</li>
+</ol>
+
+<h3>4.6 Tiling: the only definition</h3>
+<p>A 1040×1856 frame splits into 5 rows × 9 columns of 224×224 tiles with stride 204 (20 px overlap). Tile index is row-major from the top-left: <code>i = row * 9 + col</code>.</p>
+<pre><code># smokesentry/data/tiling.py  -- import these; never retype the numbers
+RESIZE_H, RESIZE_W = 1392, 1856
+CROP_TOP = 352
+IMG_H, IMG_W = 1040, 1856          # after crop
+TILE, STRIDE = 224, 204
+ROWS, COLS = 5, 9
+N_TILES = ROWS * COLS              # 45
+SMOKE_PIXEL_THRESHOLD = 250        # tile is positive if smoke pixels &gt; 250
+
+def tile_origin(i: int) -&gt; tuple[int, int]:
+    """Top-left (y, x) of tile i in the 1040x1856 processed frame."""
+    r, c = divmod(i, COLS)
+    return r * STRIDE, c * STRIDE
+
+def frame_to_tiles(img):            # img: torch.Tensor [3, 1040, 1856]
+    t = img.unfold(1, TILE, STRIDE).unfold(2, TILE, STRIDE)   # [3, 5, 9, 224, 224]
+    return t.permute(1, 2, 0, 3, 4).reshape(N_TILES, 3, TILE, TILE)  # [45, 3, 224, 224]</code></pre>
+<p>Check: <code>8 × 204 + 224 = 1856</code> and <code>4 × 204 + 224 = 1040</code>, so the grid covers the frame exactly. <code>tests/test_tiling.py</code> asserts this and that tile 44 starts at (816, 1632).</p>
+
+<h3>4.7 D-Fire (detector only)</h3>
+<ul>
+  <li>Source: <a href="https://github.com/gaiasd/DFireDataset">github.com/gaiasd/DFireDataset</a>. 21,527 images, YOLO-format labels, class 0 = smoke, class 1 = fire; 11,865 smoke boxes.</li>
+  <li>Use the official train/test split. Validation = 10% of train, seed 255, saved as a file list so it never changes.</li>
+  <li>Cite de Venâncio et al. (2022) when you use it.</li>
+</ul>
+
+<h3>4.8 Task D-0: unknowns to resolve first (Ayush, Saturday)</h3>
+<div class="callout warn">
+  <div class="t">These block tile labels; resolve before Manav trains</div>
+  <ol>
+    <li><b>Where are the FIgLib masks and boxes?</b> Look in SmokeyNet's code repository (<code>gitlab.nrp-nautilus.io/anshumand/pytorch-lightning-smoke-detection</code>) and the HPWREN archive. Fallback 1: Wang et al. re-annotated FIgLib training boxes and released code and data at <code>github.com/WCUSTC/CCPE</code>. Fallback 2: email the SmokeyNet corresponding author. Fallback 3: train the encoder with image labels only, using the max over tile logits (weaker, but unblocks everyone).</li>
+    <li><b>Label at offset 0:</b> confirm in SmokeyNet's code that frame 0 is positive.</li>
+    <li><b>Newer fires:</b> count folders after July 2021. If present, list them as an extra held-out test set (<code>split = "test2"</code>), never for training.</li>
+  </ol>
+</div>
+
+<!-- ============================================================ -->
+<h2 id="repo"><span class="num">5</span>Repository layout</h2>
+<p>One Python package, <code>smokesentry</code>, with one folder per owner. Scripts are thin wrappers; logic lives in the package so it can be tested and imported by the app.</p>
+<pre><code>smokesentry/                       # repo root
+├── AGENTS.md                      # rules for AI agents (section 13); CLAUDE.md is a copy
+├── CLAUDE.md
+├── README.md                      # setup in 10 lines + links to this doc
+├── requirements.txt
+├── pyproject.toml                 # ruff + pytest config, package metadata
+├── .gitignore                     # data/, runs/, *.pt, *.npz, *.parquet, .env
+├── .env.example                   # SMOKESENTRY_DATA=/absolute/path/to/data
+├── .github/
+│   ├── CODEOWNERS                 # folder owners must approve changes
+│   └── workflows/ci.yml           # ruff + pytest on CPU with fake data
+├── configs/
+│   ├── data.yaml                  # paths, preprocessing version
+│   ├── encoder/mnv3l.yaml         # Manav
+│   ├── encoder/dinov2s_frozen.yaml
+│   ├── encoder/dinov2s_ft.yaml
+│   ├── temporal/base.yaml         # Naman: shared defaults
+│   ├── temporal/lstm.yaml  gru.yaml  cfc.yaml  none.yaml
+│   ├── detector/dfire.yaml  figlib.yaml   # Mansi
+│   └── eval.yaml                  # Ayush
+├── data/
+│   └── splits/figlib_split_v1.csv # the ONLY data file in git (tiny)
+├── docs/
+│   └── SYSTEM_DESIGN.html         # this document
+├── smokesentry/
+│   ├── __init__.py
+│   ├── paths.py                   # all paths derive from SMOKESENTRY_DATA   [shared]
+│   ├── contracts.py               # schemas + validators for C1..C8          [shared, all approve]
+│   ├── utils.py                   # seed_everything, get_git_commit, timer    [shared]
+│   ├── data/                      # Ayush
+│   │   ├── download_figlib.py     # resumable download of sequences
+│   │   ├── build_index.py         # writes C1
+│   │   ├── preprocess.py          # resize + crop -> processed frames
+│   │   ├── tiling.py              # C2 constants + helpers                  [shared, all approve]
+│   │   ├── tile_labels.py         # writes C3
+│   │   └── datasets.py            # FrameDataset, TileDataset (torch)
+│   ├── encoder/                   # Manav
+│   │   ├── models.py              # build_encoder(name) -> nn.Module returning [B, D]
+│   │   ├── train.py
+│   │   └── extract_features.py    # writes C4
+│   ├── temporal/                  # Naman
+│   │   ├── windows.py             # TemporalWindowDataset over C4
+│   │   ├── models.py              # TileTemporal, CrossTileAggregator, SmokeSentryHead
+│   │   ├── train.py
+│   │   ├── predict.py             # writes C5
+│   │   └── alarm.py               # alarm rule, shared with eval and app
+│   ├── detector/                  # Mansi
+│   │   ├── prepare_dfire.py
+│   │   ├── figlib_to_yolo.py
+│   │   ├── train.py               # wraps ultralytics
+│   │   └── predict.py             # writes C6
+│   ├── explain/                   # Mansi
+│   │   ├── gradcam.py             # per-tile CAMs
+│   │   ├── stitch.py              # tiles -> frame heatmap, writes C7
+│   │   └── pointing.py            # pointing-game score
+│   ├── eval/                      # Ayush
+│   │   ├── metrics.py             # P, R, F1, accuracy
+│   │   ├── ttd.py                 # SmokeyNet TTD, alarm TTD, penalized TTD
+│   │   ├── false_alarms.py        # alarm events per camera-hour
+│   │   ├── run_eval.py            # C5/C6 -> C8
+│   │   └── report_tables.py       # merges C8 files into report tables
+│   ├── inference/                 # Ayush + Naman, after Nov 8
+│   │   └── pipeline.py            # online: frame -> tiles -> feats -> state -> alarm
+│   └── app/                       # Ayush
+│       ├── server.py              # FastAPI (C9)
+│       └── static/index.html, app.js
+├── scripts/
+│   ├── make_fake_data.py          # contract-valid synthetic C1/C3/C4/C5 for development
+│   ├── colab_setup.ipynb
+│   └── hpc/*.sbatch               # SJSU HPC job files
+├── notebooks/                     # exploration only; nothing imports from here
+└── tests/
+    ├── test_tiling.py  test_contracts.py  test_windows.py
+    ├── test_models_shapes.py  test_metrics.py  test_alarm.py</code></pre>
+
+<!-- ============================================================ -->
+<h2 id="setup"><span class="num">6</span>Environment and setup</h2>
+<h3>6.1 Software</h3>
+<ul>
+  <li>Python 3.11. Same version everywhere, including Colab and HPC.</li>
+  <li>GPU work runs on Google Colab or SJSU HPC. Laptops (Windows or Mac) are for coding and tests on fake data.</li>
+  <li>All file paths use <code>pathlib</code>; no bash-only scripts in the core flow, because at least one teammate codes on Windows. Every command is <code>python -m ...</code>.</li>
+</ul>
+<pre><code># requirements.txt
+torch&gt;=2.3
+torchvision&gt;=0.18
+timm&gt;=1.0
+ultralytics&gt;=8.3          # YOLO11 (AGPL-3.0; fine for coursework)
+ncps&gt;=1.0                 # CfC: from ncps.torch import CfC
+grad-cam&gt;=1.5             # import pytorch_grad_cam
+numpy
+pandas
+pyarrow
+opencv-python-headless
+pillow
+scikit-learn
+omegaconf
+tqdm
+matplotlib
+requests
+fastapi
+uvicorn[standard]
+pydantic&gt;=2
+pytest
+ruff</code></pre>
+<pre><code># first-time setup (any OS)
+git clone https://github.com/&lt;org&gt;/smokesentry.git
+cd smokesentry
+python -m venv .venv
+# Windows: .venv\Scripts\activate     Mac/Linux: source .venv/bin/activate
+pip install -r requirements.txt
+pip install -e .
+copy .env.example .env               # Mac/Linux: cp .env.example .env ; then edit the path
+python scripts/make_fake_data.py     # creates a tiny contract-valid dataset under $SMOKESENTRY_DATA/fake
+pytest -q                            # must pass before you write any code</code></pre>
+
+<h3>6.2 Data root layout</h3>
+<p>Data never goes in git. Everyone sets <code>SMOKESENTRY_DATA</code> to their copy; <code>smokesentry/paths.py</code> builds every path from it.</p>
+<pre><code>$SMOKESENTRY_DATA/
+├── raw/figlib/{fire_id}/*.jpg          # untouched download
+├── raw/dfire/{train,test}/{images,labels}/
+├── processed/frames/{fire_id}/{offset_s}.jpg
+├── index/frames.parquet                # C1
+├── index/tile_labels.npz               # C3
+├── features/{encoder_id}/{fire_id}.npz # C4
+├── features/{encoder_id}/meta.json
+├── yolo/{dfire,figlib}/                # YOLO-format copies built by Mansi
+└── fake/                               # synthetic data from make_fake_data.py
+runs/{run_id}/                          # in the repo folder but git-ignored: checkpoints, C5, C6, C7, C8</code></pre>
+<h3>6.3 Storage and sharing</h3>
+<div class="tablewrap"><table>
+<tr><th>Item</th><th>Approximate size</th><th>Where it lives</th></tr>
+<tr><td>Raw FIgLib</td><td>Many GB (the archive says "many gigabytes"); measure on download</td><td>One copy on SJSU HPC or a shared Drive folder</td></tr>
+<tr><td>Processed frames (~21,000 JPEGs at 1040×1856)</td><td>Roughly 5 to 10 GB</td><td>Same shared location</td></tr>
+<tr><td>Feature cache, MobileNetV3 (D=960, float16)</td><td>About 1.8 GB</td><td>Shared; Naman downloads once</td></tr>
+<tr><td>Feature cache, DINOv2-S (D=384, float16)</td><td>About 0.7 GB</td><td>Shared</td></tr>
+<tr><td>Checkpoints</td><td>Tens of MB each</td><td>Shared Drive folder <code>SmokeSentry/checkpoints/{run_id}/</code>, never git</td></tr>
+</table></div>
+
+<!-- ============================================================ -->
+<h2 id="contracts"><span class="num">7</span>Interface contracts</h2>
+<p>These are the files that cross ownership boundaries. If you write one, your output must pass its validator in <code>smokesentry/contracts.py</code>. If you read one, you may assume it is valid. <code>scripts/make_fake_data.py</code> writes small valid versions of C1, C3, C4 and C5 so nobody waits.</p>
+
+<h3 id="c1">C1 · Frame index <span class="owner o-ayush">writer: Ayush</span></h3>
+<p><code>$SMOKESENTRY_DATA/index/frames.parquet</code>, one row per available frame of all 315 fires, sorted by <code>fire_id</code> then <code>offset_s</code>.</p>
+<div class="tablewrap"><table>
+<tr><th>Column</th><th>Type</th><th>Meaning</th></tr>
+<tr><td><code>frame_id</code></td><td>string</td><td><code>"{fire_id}/{offset_s}"</code>, unique</td></tr>
+<tr><td><code>fire_id</code></td><td>string</td><td>Folder name, e.g. <code>20170708_Whittier_syp-n-mobo-c</code></td></tr>
+<tr><td><code>camera</code></td><td>string</td><td>Text after the last underscore</td></tr>
+<tr><td><code>split</code></td><td>string</td><td>One of <code>train, check, val, test, omitted</code> (and <code>test2</code> if newer fires exist)</td></tr>
+<tr><td><code>frame_idx</code></td><td>int16</td><td>0-based position within the fire after sorting by offset</td></tr>
+<tr><td><code>offset_s</code></td><td>int32</td><td>Seconds from first visible plume (negative before)</td></tr>
+<tr><td><code>epoch_s</code></td><td>int64</td><td>Unix capture time</td></tr>
+<tr><td><code>prev_gap_s</code></td><td>float32</td><td>Seconds since the previous available frame of the same fire; NaN for the first</td></tr>
+<tr><td><code>label</code></td><td>int8</td><td>1 if <code>offset_s &gt;= 0</code>, else 0</td></tr>
+<tr><td><code>raw_path</code></td><td>string</td><td>Relative to <code>SMOKESENTRY_DATA</code></td></tr>
+<tr><td><code>proc_path</code></td><td>string</td><td>Relative path of the processed 1040×1856 JPEG</td></tr>
+<tr><td><code>orig_h</code>, <code>orig_w</code></td><td>int16</td><td>Raw image size</td></tr>
+<tr><td><code>has_mask</code>, <code>has_box</code></td><td>bool</td><td>Annotation availability for this frame</td></tr>
+</table></div>
+
+<h3 id="c2">C2 · Tile grid <span class="owner o-ayush">writer: Ayush</span></h3>
+<p>Not a file: the constants and helpers in <code>smokesentry/data/tiling.py</code> (section 4.6). Any code that splits, labels, or stitches tiles imports them. Changing them invalidates every feature cache.</p>
+
+<h3 id="c3">C3 · Tile labels <span class="owner o-ayush">writer: Ayush</span></h3>
+<p><code>$SMOKESENTRY_DATA/index/tile_labels.npz</code></p>
+<div class="tablewrap"><table>
+<tr><th>Key</th><th>Shape, dtype</th><th>Meaning</th></tr>
+<tr><td><code>frame_ids</code></td><td><code>[N]</code>, str</td><td>Same order as C1 rows</td></tr>
+<tr><td><code>labels</code></td><td><code>[N, 45]</code>, int8</td><td>1 smoke, 0 no smoke, −1 unknown (excluded from loss)</td></tr>
+<tr><td><code>source</code></td><td><code>[N]</code>, int8</td><td>0 negative frame, 1 mask, 2 box fallback, 3 no annotation</td></tr>
+</table></div>
+
+<h3 id="c4">C4 · Feature cache <span class="owner o-manav">writer: Manav</span> <span class="owner o-naman">reader: Naman</span></h3>
+<p><code>$SMOKESENTRY_DATA/features/{encoder_id}/{fire_id}.npz</code>, one file per fire, rows sorted by <code>offset_s</code>, one row per available frame. Missing frames are absent, never zero-filled. Features are computed in eval mode with no augmentation.</p>
+<div class="tablewrap"><table>
+<tr><th>Key</th><th>Shape, dtype</th><th>Meaning</th></tr>
+<tr><td><code>feats</code></td><td><code>[N, 45, D]</code>, float16</td><td>Pooled tile embeddings. D = 960 (MobileNetV3-Large), 384 (DINOv2 ViT-S/14)</td></tr>
+<tr><td><code>tile_logits</code></td><td><code>[N, 45]</code>, float16</td><td>The encoder's own tile smoke logits (single-frame baseline)</td></tr>
+<tr><td><code>offset_s</code></td><td><code>[N]</code>, int32</td><td>Same as C1</td></tr>
+<tr><td><code>label</code></td><td><code>[N]</code>, int8</td><td>Frame label</td></tr>
+<tr><td><code>tile_labels</code></td><td><code>[N, 45]</code>, int8</td><td>Copied from C3</td></tr>
+<tr><td><code>frame_ids</code></td><td><code>[N]</code>, str</td><td>For joining back to C1</td></tr>
+</table></div>
+<p>Plus <code>meta.json</code> in the same folder:</p>
+<pre><code>{
+  "encoder_id": "mnv3l-v1",            // also: "dinov2s-frozen-v1", "dinov2s-ft4-v1"
+  "arch": "mobilenet_v3_large",
+  "D": 960,
+  "checkpoint": "checkpoints/encoder-mnv3l-s0-20261027/best.pt",
+  "input_size": 224,
+  "normalization": "imagenet",
+  "preprocess_version": "v1",           // from configs/data.yaml
+  "git_commit": "a1b2c3d",
+  "created_utc": "2026-10-27T18:00:00Z"
+}</code></pre>
+
+<h3 id="c5">C5 · Frame predictions <span class="owner o-naman">writer: Naman</span> <span class="owner o-ayush">reader: Ayush</span></h3>
+<p><code>runs/{run_id}/preds_{split}.parquet</code>, one row per frame of every fire in the split. Frames with less history than T still get a prediction (left-padded window).</p>
+<div class="tablewrap"><table>
+<tr><th>Column</th><th>Type</th><th>Meaning</th></tr>
+<tr><td><code>fire_id</code>, <code>offset_s</code>, <code>label</code></td><td>as C1</td><td>Join keys and ground truth</td></tr>
+<tr><td><code>p_smoke</code></td><td>float32</td><td>Image-level probability in [0, 1]</td></tr>
+<tr><td><code>p_tiles</code></td><td>list&lt;float32&gt;[45]</td><td>Per-tile probabilities for the app grid</td></tr>
+<tr><td><code>run_id</code>, <code>seed</code></td><td>string, int</td><td>Provenance</td></tr>
+</table></div>
+<p>Any model can produce C5, including the encoder alone (Manav's T = 1 baseline via the max tile probability) and the detector (Mansi: <code>p_smoke</code> = max box confidence), so the evaluation harness treats every model the same way.</p>
+
+<h3 id="c6">C6 · Detections <span class="owner o-mansi">writer: Mansi</span></h3>
+<p><code>runs/{det_run_id}/detections_{split}.parquet</code>. Boxes are in processed-frame pixels (1040×1856) so the app can draw them directly.</p>
+<div class="tablewrap"><table>
+<tr><th>Column</th><th>Type</th><th>Meaning</th></tr>
+<tr><td><code>fire_id</code>, <code>offset_s</code>, <code>label</code></td><td>as C1</td><td></td></tr>
+<tr><td><code>boxes</code></td><td>list&lt;list&lt;float32&gt;[5]&gt;</td><td><code>[x1, y1, x2, y2, conf]</code> for smoke boxes above conf 0.05</td></tr>
+<tr><td><code>max_conf</code></td><td>float32</td><td>0.0 if no box</td></tr>
+</table></div>
+
+<h3 id="c7">C7 · Heatmaps <span class="owner o-mansi">writer: Mansi</span></h3>
+<p><code>runs/{xai_run_id}/heatmaps/{fire_id}/{offset_s}.png</code>: 8-bit grayscale, 1040×1856, 0 = no attribution, 255 = maximum. Written only for the check set and the demo fires, not all 21,000 frames. Plus <code>runs/{xai_run_id}/pointing.csv</code> with <code>fire_id, offset_s, method, hit</code>.</p>
+
+<h3 id="c8">C8 · Metrics <span class="owner o-ayush">writer: Ayush</span></h3>
+<p><code>runs/{run_id}/metrics_{split}.json</code>, produced only by <code>python -m smokesentry.eval.run_eval</code>. Nobody types numbers into the report by hand.</p>
+<pre><code>{
+  "run_id": "temporal-cfc-mnv3l-T4-s0-20261101",
+  "split": "test",
+  "n_fires": 62, "n_frames": 4880,
+  "threshold": 0.5,
+  "accuracy": 0.0, "precision": 0.0, "recall": 0.0, "f1": 0.0,
+  "ttd_smokeynet_min": 0.0,          // mean over detected fires (SmokeyNet definition)
+  "n_fires_missed": 0,
+  "alarm": {"theta": 0.6, "k": 2,
+            "ttd_mean_min": 0.0, "ttd_median_min": 0.0, "pttd_min": 0.0,
+            "detect_rate_2min": 0.0, "detect_rate_5min": 0.0,
+            "fa_events": 0, "camera_hours": 0.0, "fa_per_camera_hour": 0.0},
+  "cloud_fa_rate": 0.0,
+  "latency_ms_per_frame": {"cpu": null, "gpu": null},
+  "git_commit": "a1b2c3d", "created_utc": "..."
+}</code></pre>
+
+<h3>Validators</h3>
+<pre><code># smokesentry/contracts.py (sketch -- Ayush writes the first version on Saturday)
+import json
+from pathlib import Path
+import numpy as np
+import pandas as pd
+from smokesentry.data.tiling import N_TILES
+
+SPLITS = {"train", "check", "val", "test", "omitted", "test2"}
+
+def validate_frame_index(df: pd.DataFrame) -&gt; None:
+    need = {"frame_id","fire_id","camera","split","frame_idx","offset_s","epoch_s",
+            "prev_gap_s","label","raw_path","proc_path","orig_h","orig_w","has_mask","has_box"}
+    missing = need - set(df.columns)
+    assert not missing, f"C1 missing columns: {missing}"
+    assert df["frame_id"].is_unique, "C1 frame_id not unique"
+    assert set(df["split"]) &lt;= SPLITS, "C1 unknown split value"
+    assert ((df["offset_s"] &gt;= 0).astype("int8") == df["label"]).all(), "C1 label rule broken"
+
+def validate_feature_file(path: Path, D: int) -&gt; None:
+    z = np.load(path, allow_pickle=False)
+    n = z["offset_s"].shape[0]
+    assert z["feats"].shape == (n, N_TILES, D) and z["feats"].dtype == np.float16
+    assert z["tile_logits"].shape == (n, N_TILES)
+    assert z["tile_labels"].shape == (n, N_TILES) and z["tile_labels"].dtype == np.int8
+    assert np.all(np.diff(z["offset_s"]) &gt; 0), "C4 rows must be sorted by offset_s"
+
+def validate_preds(df: pd.DataFrame) -&gt; None:
+    need = {"fire_id","offset_s","label","p_smoke","run_id","seed"}
+    assert need &lt;= set(df.columns), f"C5 missing {need - set(df.columns)}"
+    assert df["p_smoke"].between(0, 1).all(), "C5 p_smoke outside [0, 1]"
+    assert not df.duplicated(["fire_id","offset_s"]).any(), "C5 duplicate frames"</code></pre>
+
+<!-- ============================================================ -->
+<h2 id="components"><span class="num">8</span>Component specifications</h2>
+<p>Each component lists its tasks in order, with an ID you can use in GitHub issues and branch names. Tasks marked <b>Before Oct 28</b> feed the status report.</p>
+
+<!-- ======================= AYUSH ======================= -->
+<h3 id="c-data">8.1 Data, evaluation and app <span class="owner o-ayush">Ayush</span></h3>
+<p><b>Owns:</b> <code>smokesentry/data/</code>, <code>smokesentry/eval/</code>, <code>smokesentry/app/</code>, <code>contracts.py</code>, <code>paths.py</code>, <code>scripts/make_fake_data.py</code>. <b>Produces:</b> C1, C2, C3, C8, C9. <b>Critical path:</b> everyone's real training waits on AG-3 to AG-5.</p>
+<div class="tablewrap"><table>
+<tr><th>ID</th><th>Task</th><th>Output</th><th>When</th></tr>
+<tr><td>AG-0</td><td>Resolve the D-0 unknowns (section 4.8)</td><td>Short note in the repo's <code>docs/data_notes.md</code></td><td>Sat Oct 24</td></tr>
+<tr><td>AG-1</td><td>Write <code>contracts.py</code>, <code>paths.py</code>, <code>tiling.py</code> and <code>scripts/make_fake_data.py</code>; this unblocks the team</td><td>Fake C1, C3, C4, C5 that pass validators</td><td>Sat Oct 24</td></tr>
+<tr><td>AG-2</td><td><code>download_figlib.py</code>: crawl the sequence folders, download JPEGs only (skip MP4), resumable, at most 4 parallel requests, retry with backoff</td><td><code>raw/figlib/</code></td><td>Start Sat Oct 24</td></tr>
+<tr><td>AG-3</td><td>Split file from SmokeyNet's list; pick the 10-fire check set with seed 255; <code>build_index.py</code></td><td><code>figlib_split_v1.csv</code>, C1</td><td>Sun Oct 25</td></tr>
+<tr><td>AG-4</td><td><code>preprocess.py</code> with multiprocessing</td><td>Processed frames</td><td>Sun Oct 25</td></tr>
+<tr><td>AG-5</td><td><code>tile_labels.py</code> (rasterize masks or boxes, same resize and crop, count per tile)</td><td>C3</td><td>Sun Oct 25</td></tr>
+<tr><td>AG-6</td><td>Dataset statistics for the report: frames per split, positive share, missing-frame histogram, image sizes, positive tiles per positive frame</td><td><code>docs/data_stats.md</code> + 2 figures</td><td>Mon Oct 26</td></tr>
+<tr><td>AG-7</td><td>Evaluation harness v0: <code>metrics.py</code>, <code>ttd.py</code>, <code>false_alarms.py</code>, <code>run_eval.py</code> (section 10)</td><td>C8 from any C5</td><td>Mon Oct 26</td></tr>
+<tr><td>AG-8</td><td>Cloud tags: mark each val and test fire as cloudy or not in its pre-ignition frames (a notebook that shows 4 frames per fire and records y/n)</td><td><code>data/splits/cloud_tags_v1.csv</code></td><td>By Nov 4</td></tr>
+<tr><td>AG-9</td><td><code>report_tables.py</code>: merge C8 files into the comparison tables (mean ± std over seeds)</td><td>CSV + Markdown tables</td><td>By Nov 15</td></tr>
+<tr><td>AG-10</td><td>Replay app (section 11)</td><td>C9</td><td>Nov 8 to 15</td></tr>
+<tr><td>AG-11</td><td>Live mode: poll one HPWREN camera at most once a minute, credit HPWREN (only after all results)</td><td>Optional</td><td>After Nov 18</td></tr>
+</table></div>
+<h4>Implementation notes</h4>
+<ul>
+  <li><b>Download etiquette:</b> HPWREN is a research network. Keep concurrency low, cache everything, never re-download a file that exists with a matching size.</li>
+  <li><b>Annotation rasterization:</b> draw polygons with <code>cv2.fillPoly</code> on a mask of the raw size, then apply <code>cv2.resize(..., interpolation=cv2.INTER_NEAREST)</code> to 1392×1856, crop rows 352 onward, and count with the C2 tile origins. Boxes are filled rectangles.</li>
+  <li><b><code>prev_gap_s</code>:</b> computed from <code>offset_s</code> differences within a fire, not from <code>epoch_s</code>, so all models see the same gaps.</li>
+  <li><b>Fake data</b> (<code>make_fake_data.py</code>): 6 fires (2 per train/val/test), 20 frames each, a few dropped frames, <code>D</code> configurable, positives where <code>offset_s &gt;= 0</code>, and a fake "smoke" signal injected into 2 tiles so models can actually learn something in tests.</li>
+</ul>
+<h4>Definition of done</h4>
+<ul class="dod">
+  <li>C1, C3 pass validators on the full dataset; counts per split match section 4.4.</li>
+  <li><code>run_eval</code> reproduces hand-computed metrics on a 3-fire toy example in <code>tests/test_metrics.py</code>.</li>
+  <li>Every number in the report comes from a C8 file.</li>
+</ul>
+<div class="prompt"><div class="t">Prompt for your AI agent · Ayush</div>
+<pre><code>You are working in the SmokeSentry repo. Read AGENTS.md and docs/SYSTEM_DESIGN.html
+sections 4 (Data), 5 (Repository layout), 7 (Interface contracts) and 8.1 first.
+
+Task AG-1: create smokesentry/paths.py, smokesentry/contracts.py,
+smokesentry/data/tiling.py and scripts/make_fake_data.py exactly as specified in
+sections 4.6 and 7. Use pathlib, type hints and docstrings. All paths derive from the
+SMOKESENTRY_DATA environment variable (load .env with a tiny parser, no new dependency).
+make_fake_data.py writes 6 fires x 20 frames into $SMOKESENTRY_DATA/fake with valid
+C1, C3, C4 (D=960 and D=384) and C5 files, drops 2 random frames per fire, and injects
+a learnable signal into tiles 20 and 21 of positive frames.
+
+Then write tests/test_tiling.py and tests/test_contracts.py that validate the fake
+files with the validators. Run `ruff check .` and `pytest -q` and fix everything.
+Do not change any constant or column name from the design doc. If something in the
+doc is ambiguous, stop and list the question instead of guessing.</code></pre></div>
+
+<!-- ======================= MANAV ======================= -->
+<h3 id="c-encoder">8.2 Tile encoder <span class="owner o-manav">Manav</span></h3>
+<p><b>Owns:</b> <code>smokesentry/encoder/</code>, <code>configs/encoder/</code>. <b>Reads:</b> processed frames, C1, C3. <b>Produces:</b> encoder checkpoints, C4 (one cache per encoder), a single-frame C5 baseline. <b>Core comparison:</b> MobileNetV3-Large vs DINOv2 ViT-S/14 for accuracy and latency.</p>
+<div class="tablewrap"><table>
+<tr><th>ID</th><th>Task</th><th>Output</th><th>When</th></tr>
+<tr><td>MP-1</td><td><code>models.py</code>: both encoders behind <code>build_encoder(name)</code>, plus <code>TileClassifier</code>; shape tests on fake tensors</td><td>Code + tests</td><td>Sat Oct 24</td></tr>
+<tr><td>MP-2</td><td><code>train.py</code> on fake data end to end (proves the loop works before real data lands)</td><td>Working loop</td><td>Sun Oct 25</td></tr>
+<tr><td>MP-3</td><td>Train MobileNetV3-Large on real training fires, seed 0</td><td><code>encoder-mnv3l-s0</code> checkpoint</td><td>Mon Oct 26</td></tr>
+<tr><td>MP-4</td><td><code>extract_features.py</code> for all splits; validate</td><td>C4 <code>mnv3l-v1</code></td><td>Mon Oct 26 to Tue Oct 27</td></tr>
+<tr><td>MP-5</td><td>Single-frame baseline: <code>p_smoke = max sigmoid(tile_logits)</code> per frame</td><td>C5 for val and test</td><td>Tue Oct 27</td></tr>
+<tr><td>MP-6</td><td>DINOv2 frozen: features + MLP tile head; then unfreeze last 4 blocks</td><td>C4 <code>dinov2s-frozen-v1</code>, <code>dinov2s-ft4-v1</code></td><td>By Nov 1</td></tr>
+<tr><td>MP-7</td><td>Latency: ms for 45 tiles (one frame) on CPU and GPU, batch 45, 50 warm runs then 200 timed</td><td>Latency table</td><td>By Nov 4</td></tr>
+<tr><td>MP-8</td><td>Seeds 1 and 2 for both encoders</td><td>3 seeds each</td><td>By Nov 8</td></tr>
+<tr><td>MP-9</td><td>Optional: ResNet34 as a SmokeyNet backbone anchor</td><td>Extra row</td><td>If time</td></tr>
+</table></div>
+<h4>Model code</h4>
+<pre><code># smokesentry/encoder/models.py
+import torch
+import torch.nn as nn
+from torchvision.models import mobilenet_v3_large, MobileNet_V3_Large_Weights
+
+class MobileNetV3Tile(nn.Module):
+    """ImageNet MobileNetV3-Large; returns a 960-d pooled embedding per tile."""
+    D = 960
+    def __init__(self) -&gt; None:
+        super().__init__()
+        m = mobilenet_v3_large(weights=MobileNet_V3_Large_Weights.IMAGENET1K_V2)
+        self.features = m.features            # Grad-CAM target layer: self.features[-1]
+        self.pool = nn.AdaptiveAvgPool2d(1)
+    def forward(self, x: torch.Tensor) -&gt; torch.Tensor:   # x [B, 3, 224, 224]
+        return self.pool(self.features(x)).flatten(1)       # [B, 960]
+
+class DinoV2Tile(nn.Module):
+    """DINOv2 ViT-S/14; 224 px tile = 16 x 16 patches; returns the 384-d CLS embedding."""
+    D = 384
+    def __init__(self, unfreeze_last: int = 0) -&gt; None:
+        super().__init__()
+        self.backbone = torch.hub.load("facebookresearch/dinov2", "dinov2_vits14")
+        for p in self.backbone.parameters():
+            p.requires_grad = False
+        if unfreeze_last &gt; 0:
+            for blk in self.backbone.blocks[-unfreeze_last:]:
+                for p in blk.parameters():
+                    p.requires_grad = True
+            for p in self.backbone.norm.parameters():
+                p.requires_grad = True
+    def forward(self, x: torch.Tensor) -&gt; torch.Tensor:
+        return self.backbone(x)                               # [B, 384]
+
+def build_encoder(name: str) -&gt; nn.Module:
+    if name == "mnv3l":
+        return MobileNetV3Tile()
+    if name == "dinov2s-frozen":
+        return DinoV2Tile(unfreeze_last=0)
+    if name == "dinov2s-ft4":
+        return DinoV2Tile(unfreeze_last=4)
+    raise ValueError(f"Unknown encoder {name}")
+
+class TileClassifier(nn.Module):
+    """Encoder + small head. forward returns (embedding [B, D], logit [B])."""
+    def __init__(self, encoder: nn.Module) -&gt; None:
+        super().__init__()
+        self.encoder = encoder
+        self.head = nn.Sequential(nn.Linear(encoder.D, 256), nn.ReLU(),
+                                  nn.Dropout(0.1), nn.Linear(256, 1))
+    def forward(self, x: torch.Tensor):
+        f = self.encoder(x)
+        return f, self.head(f).squeeze(-1)</code></pre>
+<h4>Training recipe</h4>
+<div class="tablewrap"><table>
+<tr><th>Setting</th><th>MobileNetV3-Large</th><th>DINOv2 frozen</th><th>DINOv2 last 4 blocks</th></tr>
+<tr><td>Training frames</td><td colspan="3">Train split, frames whose C3 source is 0, 1 or 2 (known tile labels)</td></tr>
+<tr><td>Batch</td><td colspan="3">8 frames = 360 tiles (lower if memory runs out; keep whole frames together)</td></tr>
+<tr><td>Augmentation (per tile, train only)</td><td colspan="3">Horizontal flip p = 0.5; ColorJitter(0.2, 0.2, 0.2, 0.02); GaussianBlur(3) p = 0.2; ImageNet normalization</td></tr>
+<tr><td>Loss</td><td colspan="3"><code>BCEWithLogits(pos_weight = 40)</code> on tiles with label ≥ 0</td></tr>
+<tr><td>Optimizer</td><td>AdamW, backbone 1e-4, head 1e-3, wd 1e-4</td><td>AdamW head 1e-3</td><td>AdamW blocks 1e-5, head 1e-3</td></tr>
+<tr><td>Schedule</td><td colspan="3">1 warm-up epoch then cosine; max 15 epochs; mixed precision</td></tr>
+<tr><td>Model selection</td><td colspan="3">Val image F1 using <code>p_img = max over tiles</code>; threshold tuned on val; early stop patience 4</td></tr>
+</table></div>
+<p><b>Tip for DINOv2 frozen:</b> since the backbone does not change, extract its features once and train the head on the cached features. That turns hours into minutes.</p>
+<h4>Definition of done</h4>
+<ul class="dod">
+  <li>C4 files for every fire pass <code>validate_feature_file</code> and <code>meta.json</code> names the exact checkpoint.</li>
+  <li>Val and test C5 for each encoder alone (the T = 1, no-aggregator baseline).</li>
+  <li>Latency table filled for both encoders on the same machine.</li>
+</ul>
+<div class="prompt"><div class="t">Prompt for your AI agent · Manav</div>
+<pre><code>You are working in the SmokeSentry repo. Read AGENTS.md and docs/SYSTEM_DESIGN.html
+sections 4.6 (tiling), 7 (contracts C1, C3, C4, C5) and 8.2 first.
+
+Task MP-1 and MP-2: implement smokesentry/encoder/models.py exactly as in section 8.2,
+then smokesentry/encoder/train.py with an OmegaConf config (configs/encoder/mnv3l.yaml).
+The dataset reads processed frames listed in C1 (split=train), splits each frame into
+45 tiles with smokesentry.data.tiling.frame_to_tiles, and uses C3 tile labels; tiles with
+label -1 are masked out of the loss. Follow the training recipe table in 8.2.
+Log per-epoch train loss and val image F1 to runs/{run_id}/train_log.csv and save
+best.pt and config.yaml. Make it run end to end on $SMOKESENTRY_DATA/fake on CPU in
+under 2 minutes with a --smoke-test flag (1 epoch, 2 batches).
+
+Then write smokesentry/encoder/extract_features.py that writes C4 files + meta.json and
+calls contracts.validate_feature_file on each. Add tests/test_encoder_shapes.py.
+Run ruff and pytest. Never change contracts or tiling constants.</code></pre></div>
+
+<!-- ======================= NAMAN ======================= -->
+<h3 id="c-temporal">8.3 Temporal model, aggregator and alarm <span class="owner o-naman">Naman</span></h3>
+<p><b>Owns:</b> <code>smokesentry/temporal/</code>, <code>configs/temporal/</code>. <b>Reads:</b> C4. <b>Produces:</b> C5, alarm events, the core comparison table. <b>Starts immediately</b> on fake C4 files; switches to real ones when Manav publishes <code>mnv3l-v1</code>.</p>
+<div class="tablewrap"><table>
+<tr><th>ID</th><th>Task</th><th>Output</th><th>When</th></tr>
+<tr><td>NC-1</td><td><code>windows.py</code>: causal windows over C4 with real time gaps</td><td>Dataset + tests</td><td>Sat Oct 24</td></tr>
+<tr><td>NC-2</td><td><code>models.py</code>: <code>TileTemporal</code> (none, LSTM, GRU, CfC), <code>CrossTileAggregator</code> (transformer, mean, max), <code>SmokeSentryHead</code></td><td>Code + shape tests</td><td>Sun Oct 25</td></tr>
+<tr><td>NC-3</td><td><code>train.py</code> + <code>predict.py</code>; full loop on fake data</td><td>C5 on fake data, scored by Ayush's harness</td><td>Sun Oct 25</td></tr>
+<tr><td>NC-4</td><td>First real runs on <code>mnv3l-v1</code>: none-T1 and LSTM-T2, seed 0</td><td>First C5 + C8 for the report</td><td>Tue Oct 27</td></tr>
+<tr><td>NC-5</td><td><code>alarm.py</code>: first alarm, alarm events, (θ, k) sweep on val</td><td>Operating point per model</td><td>By Nov 1</td></tr>
+<tr><td>NC-6</td><td>Experiments E2 to E4 (section 9), 3 seeds</td><td>Core results table</td><td>Nov 1 to 15</td></tr>
+<tr><td>NC-7</td><td><code>inference/pipeline.py</code> with Ayush: keep the last T features per camera in memory for live mode</td><td>Online inference</td><td>After Nov 15</td></tr>
+</table></div>
+<h4>Windows</h4>
+<p>For every frame <i>t</i> of a fire, the window is frames <code>max(0, t−T+1) … t</code> in C4 order. If fewer than T frames exist, the first frame is repeated at the front and marked as padding. Gaps come from <code>offset_s</code>: <code>dt_k = (offset_k − offset_{k−1}) / 60</code> minutes, with <code>dt = 1.0</code> for the first element and for padding, clipped to 10 minutes.</p>
+<pre><code># smokesentry/temporal/windows.py (core logic)
+import numpy as np
+import torch
+from torch.utils.data import Dataset
+
+class TemporalWindowDataset(Dataset):
+    """Causal windows of T frames over cached tile features (contract C4)."""
+    def __init__(self, fire_files: list, T: int, dt_clip: float = 10.0) -&gt; None:
+        self.T, self.items, self.fires = T, [], []
+        for path in fire_files:
+            z = np.load(path, allow_pickle=False)
+            fire = {k: z[k] for k in ("feats", "offset_s", "label", "tile_labels")}
+            fire["fire_id"] = path.stem
+            fid = len(self.fires)
+            self.fires.append(fire)
+            self.items += [(fid, t) for t in range(len(fire["offset_s"]))]
+
+    def __len__(self) -&gt; int:
+        return len(self.items)
+
+    def __getitem__(self, i: int) -&gt; dict:
+        fid, t = self.items[i]
+        f = self.fires[fid]
+        idx = np.arange(t - self.T + 1, t + 1)
+        pad = idx &lt; 0
+        idx = np.clip(idx, 0, None)
+        off = f["offset_s"][idx].astype(np.float32)
+        dt = np.diff(off, prepend=off[0]) / 60.0
+        dt[0] = 1.0
+        dt[pad] = 1.0
+        dt = np.clip(dt, 0.0, 10.0)
+        return {
+            "x": torch.from_numpy(f["feats"][idx].astype(np.float32)),   # [T, 45, D]
+            "dt": torch.from_numpy(dt),                                  # [T]
+            "pad": torch.from_numpy(pad),                                # [T] bool
+            "y": int(f["label"][t]),
+            "y_tiles": torch.from_numpy(f["tile_labels"][t].astype(np.int64)),  # [45]
+            "fire_id": f["fire_id"],
+            "offset_s": int(f["offset_s"][t]),
+        }</code></pre>
+<p>Memory check: the training split is about 10,800 frames × 45 tiles × 960 values × 2 bytes ≈ 0.9 GB for MobileNetV3 features, so the whole cache fits in RAM.</p>
+<h4>Models</h4>
+<pre><code># smokesentry/temporal/models.py
+import torch
+import torch.nn as nn
+from ncps.torch import CfC
+
+class TileTemporal(nn.Module):
+    """One shared sequence model applied to each tile's last T feature vectors."""
+    def __init__(self, d_in: int, d: int = 128, kind: str = "lstm",
+                 use_dt_feature: bool = True, cfc_timespans: bool = True) -&gt; None:
+        super().__init__()
+        self.kind, self.use_dt, self.cfc_ts = kind, use_dt_feature, cfc_timespans
+        self.norm = nn.LayerNorm(d_in)
+        self.proj = nn.Sequential(nn.Linear(d_in + int(use_dt_feature), d), nn.GELU())
+        if kind == "lstm":
+            self.rnn = nn.LSTM(d, d, batch_first=True)
+        elif kind == "gru":
+            self.rnn = nn.GRU(d, d, batch_first=True)
+        elif kind == "cfc":
+            self.rnn = CfC(d, d, batch_first=True, return_sequences=False)
+        elif kind == "none":
+            self.rnn = None
+        else:
+            raise ValueError(kind)
+
+    def forward(self, x: torch.Tensor, dt: torch.Tensor) -&gt; torch.Tensor:
+        # x [B, T, 45, D], dt [B, T] in minutes  -&gt;  [B, 45, d]
+        B, T, N, D = x.shape
+        z = self.norm(x).permute(0, 2, 1, 3).reshape(B * N, T, D)
+        dtt = dt.repeat_interleave(N, dim=0)                 # [B*45, T], same order as z
+        if self.use_dt:
+            z = torch.cat([z, dtt.unsqueeze(-1)], dim=-1)
+        z = self.proj(z)                                     # [B*45, T, d]
+        if self.kind == "none":
+            h = z[:, -1]
+        elif self.kind == "cfc":
+            h, _ = self.rnn(z, timespans=dtt if self.cfc_ts else None)
+        else:
+            out, _ = self.rnn(z)
+            h = out[:, -1]
+        return h.reshape(B, N, -1)
+
+class CrossTileAggregator(nn.Module):
+    """Mixes information across the 45 tiles; returns image logit [B] and tile logits [B, 45]."""
+    def __init__(self, d: int = 128, kind: str = "transformer", layers: int = 2,
+                 heads: int = 4, n_tiles: int = 45, dropout: float = 0.1) -&gt; None:
+        super().__init__()
+        self.kind = kind
+        if kind == "transformer":
+            self.cls = nn.Parameter(torch.zeros(1, 1, d))
+            self.pos = nn.Parameter(torch.zeros(1, n_tiles + 1, d))
+            nn.init.trunc_normal_(self.cls, std=0.02)
+            nn.init.trunc_normal_(self.pos, std=0.02)
+            layer = nn.TransformerEncoderLayer(d, heads, dim_feedforward=4 * d, dropout=dropout,
+                                               batch_first=True, norm_first=True)
+            self.enc = nn.TransformerEncoder(layer, layers)
+        self.tile_head = nn.Linear(d, 1)
+        self.image_head = nn.Sequential(nn.Linear(d, 256), nn.ReLU(),
+                                        nn.Linear(256, 64), nn.ReLU(), nn.Linear(64, 1))
+
+    def forward(self, h: torch.Tensor):
+        if self.kind == "transformer":
+            z = torch.cat([self.cls.expand(h.shape[0], -1, -1), h], dim=1) + self.pos
+            z = self.enc(z)
+            g, tiles = z[:, 0], z[:, 1:]
+        elif self.kind == "mean":
+            g, tiles = h.mean(1), h
+        elif self.kind == "max":
+            g, tiles = h.max(1).values, h
+        else:
+            raise ValueError(self.kind)
+        return self.image_head(g).squeeze(-1), self.tile_head(tiles).squeeze(-1)
+
+class SmokeSentryHead(nn.Module):
+    def __init__(self, d_in: int, temporal: str, aggregator: str = "transformer", d: int = 128,
+                 **kw) -&gt; None:
+        super().__init__()
+        self.temporal = TileTemporal(d_in, d, temporal, **kw)
+        self.agg = CrossTileAggregator(d, aggregator)
+    def forward(self, x: torch.Tensor, dt: torch.Tensor):
+        return self.agg(self.temporal(x, dt))</code></pre>
+<p><b>Fairness rule:</b> every temporal model receives the time gap as an input feature (<code>use_dt_feature=True</code>), and CfC additionally uses it as its integration time (<code>timespans</code>). The ablation E3 turns each of these off, so we can say whether CfC wins because of its architecture or only because it sees time.</p>
+<h4>Training recipe</h4>
+<div class="tablewrap"><table>
+<tr><th>Setting</th><th>Value</th></tr>
+<tr><td>Loss</td><td><code>BCE(image, pos_weight = 5) + 1.0 × BCE(tiles with label ≥ 0, pos_weight = 40)</code></td></tr>
+<tr><td>Optimizer</td><td>AdamW, lr 1e-3, weight decay 1e-2, gradient clip 1.0</td></tr>
+<tr><td>Schedule</td><td>Cosine over max 30 epochs; early stop on val F1 (threshold 0.5), patience 5</td></tr>
+<tr><td>Batch</td><td>64 windows</td></tr>
+<tr><td>Hidden size d</td><td>128 (sweep 256 once for the best temporal model)</td></tr>
+<tr><td>Seeds</td><td>0, 1, 2 via <code>smokesentry.utils.seed_everything</code></td></tr>
+</table></div>
+<pre><code># loss (inside train.py)
+import torch.nn.functional as F
+img_logit, tile_logit = model(batch["x"], batch["dt"])
+img_loss = F.binary_cross_entropy_with_logits(
+    img_logit, batch["y"].float(), pos_weight=torch.tensor(5.0, device=img_logit.device))
+known = batch["y_tiles"] &gt;= 0
+tile_loss = (F.binary_cross_entropy_with_logits(
+    tile_logit[known], batch["y_tiles"][known].float(),
+    pos_weight=torch.tensor(40.0, device=img_logit.device)) if known.any() else img_logit.new_zeros(()))
+loss = img_loss + 1.0 * tile_loss</code></pre>
+<h4>Alarm rule</h4>
+<p>An alarm fires at the first frame where <code>p_smoke ≥ θ</code> for <code>k</code> consecutive available frames. On validation, sweep θ from 0.30 to 0.90 in steps of 0.05 and k in {1, 2, 3}. Report the whole curve; pick the operating point with the lowest penalized TTD whose false alarms per camera-hour stay at or below the single-frame baseline's rate at θ = 0.5. That way no model looks faster just by raising more false alarms.</p>
+<pre><code># smokesentry/temporal/alarm.py
+import numpy as np
+
+def alarm_mask(p: np.ndarray, theta: float, k: int) -&gt; np.ndarray:
+    """True at frame t if p[t-k+1..t] are all &gt;= theta (frames in time order)."""
+    hit = (p &gt;= theta).astype(int)
+    run = np.zeros_like(hit)
+    for t in range(len(hit)):
+        run[t] = run[t - 1] + 1 if hit[t] and t &gt; 0 else hit[t]
+    return run &gt;= k
+
+def first_alarm_offset(p, offsets, theta, k):
+    """Offset (s) of the first alarm at or after ignition (offset &gt;= 0); None if never."""
+    m = alarm_mask(p, theta, k) &amp; (offsets &gt;= 0)
+    return int(offsets[m.argmax()]) if m.any() else None
+
+def false_alarm_events(p, offsets, theta, k) -&gt; int:
+    """Number of separate alarm runs that start before ignition."""
+    m = alarm_mask(p, theta, k) &amp; (offsets &lt; 0)
+    starts = m &amp; ~np.concatenate([[False], m[:-1]])
+    return int(starts.sum())</code></pre>
+<h4>Definition of done</h4>
+<ul class="dod">
+  <li>Shape tests pass for every temporal kind × aggregator kind × T ∈ {1, 2, 4, 8}.</li>
+  <li>C5 for val and test for every configuration in E2, 3 seeds, scored by the harness.</li>
+  <li>A results table with mean ± std and the chosen (θ, k) per model.</li>
+</ul>
+<div class="prompt"><div class="t">Prompt for your AI agent · Naman</div>
+<pre><code>You are working in the SmokeSentry repo. Read AGENTS.md and docs/SYSTEM_DESIGN.html
+sections 7 (contracts C4, C5), 8.3, 9 and 10 first.
+
+Task NC-1 to NC-3: implement smokesentry/temporal/windows.py, models.py, train.py and
+predict.py following section 8.3 exactly (window construction, dt in minutes, the
+fairness rule, the loss, the optimizer). Configs live in configs/temporal/*.yaml with
+OmegaConf and keys: encoder_id, temporal (none|lstm|gru|cfc), aggregator
+(transformer|mean|max), T, d, use_dt_feature, cfc_timespans, seed, epochs, lr.
+run_id = f"temporal-{temporal}-{encoder_id}-T{T}-s{seed}-{yyyymmdd}".
+train.py saves best.pt, config.yaml, train_log.csv; predict.py writes
+runs/{run_id}/preds_{split}.parquet (C5) and calls contracts.validate_preds.
+
+Add tests/test_windows.py (padding, dt with a missing frame, causality: the window for
+frame t never contains t+1) and tests/test_models_shapes.py (all kinds x T in 1,2,4,8).
+Everything must run on $SMOKESENTRY_DATA/fake on CPU with --smoke-test.
+Run ruff and pytest. Never change contracts or tiling constants.</code></pre></div>
+
+<!-- ======================= MANSI ======================= -->
+<h3 id="c-detector">8.4 Detector and explanations <span class="owner o-mansi">Mansi</span></h3>
+<p><b>Owns:</b> <code>smokesentry/detector/</code>, <code>smokesentry/explain/</code>, <code>configs/detector/</code>. <b>Reads:</b> D-Fire, processed FIgLib frames, annotations, Manav's encoder checkpoint. <b>Produces:</b> C6, C7, a detector C5 baseline, the pointing score. <b>Starts immediately:</b> D-Fire training does not depend on FIgLib.</p>
+<div class="tablewrap"><table>
+<tr><th>ID</th><th>Task</th><th>Output</th><th>When</th></tr>
+<tr><td>MV-1</td><td><code>prepare_dfire.py</code>: folder layout, fixed 10% validation list, data YAML</td><td><code>yolo/dfire/</code></td><td>Sat Oct 24</td></tr>
+<tr><td>MV-2</td><td>Train YOLO11s on D-Fire at 640, seed 0; evaluate on the D-Fire test split</td><td>mAP@50 (smoke and all) for the report</td><td>Sun Oct 25 to Mon Oct 26</td></tr>
+<tr><td>MV-3</td><td>Grad-CAM prototype on a few tiles with a pretrained MobileNetV3 (before Manav's checkpoint exists)</td><td>2 example figures for the report</td><td>Tue Oct 27</td></tr>
+<tr><td>MV-4</td><td><code>figlib_to_yolo.py</code>: FIgLib training-fire boxes mapped to processed-frame coordinates; check fires as YOLO validation; negatives subsampled to about 1:1</td><td><code>yolo/figlib/</code></td><td>By Nov 1</td></tr>
+<tr><td>MV-5</td><td>Fine-tune from the D-Fire weights at imgsz 1024</td><td>FIgLib detector</td><td>By Nov 4</td></tr>
+<tr><td>MV-6</td><td><code>predict.py</code>: C6 for val, test, check; C5 with <code>p_smoke = max_conf</code></td><td>Detector baseline row</td><td>By Nov 4</td></tr>
+<tr><td>MV-7</td><td>Grad-CAM and Grad-CAM++ on Manav's trained MobileNetV3; stitching; C7 for check and demo fires</td><td>Heatmaps</td><td>By Nov 8</td></tr>
+<tr><td>MV-8</td><td>Pointing game on check-set positives with boxes, plus a random baseline (box area fraction)</td><td>Pointing table</td><td>By Nov 15</td></tr>
+</table></div>
+<h4>Detector training</h4>
+<pre><code># smokesentry/detector/train.py (core calls)
+from ultralytics import YOLO
+
+# Stage 1: D-Fire (classes: 0 smoke, 1 fire)
+model = YOLO("yolo11s.pt")                         # COCO-pretrained
+model.train(data="configs/detector/dfire_data.yaml", imgsz=640, epochs=100,
+            patience=20, batch=32, seed=0, project="runs", name="det-yolo11s-dfire-s0")
+metrics = model.val(data="configs/detector/dfire_data.yaml", split="test")
+
+# Stage 2: FIgLib boxes (smoke only; keep the 2-class head, class 1 is simply unused)
+model = YOLO("runs/det-yolo11s-dfire-s0/weights/best.pt")
+model.train(data="configs/detector/figlib_data.yaml", imgsz=1024, epochs=50,
+            patience=15, batch=8, lr0=0.001, seed=0, project="runs",
+            name="det-yolo11s-figlib-s0")</code></pre>
+<ul>
+  <li><b>Box conversion:</b> raw box → scale by (1856 / orig_w, 1392 / orig_h) → subtract 352 from y → clip to the 1040×1856 frame → drop boxes with less than 50% of their area left → YOLO normalized <code>cx cy w h</code>.</li>
+  <li><b>Thresholds:</b> the confidence threshold that turns <code>max_conf</code> into a smoke/no-smoke frame decision is tuned on FIgLib val, never test.</li>
+</ul>
+<h4>Grad-CAM and stitching</h4>
+<pre><code># smokesentry/explain/gradcam.py + stitch.py (core)
+import numpy as np
+import torch.nn as nn
+from pytorch_grad_cam import GradCAM, GradCAMPlusPlus
+from pytorch_grad_cam.utils.model_targets import ClassifierOutputTarget
+from smokesentry.data.tiling import IMG_H, IMG_W, TILE, N_TILES, tile_origin
+
+class LogitOnly(nn.Module):
+    """Wraps TileClassifier so the model output is [B, 1] for pytorch-grad-cam."""
+    def __init__(self, clf: nn.Module) -&gt; None:
+        super().__init__()
+        self.clf = clf
+    def forward(self, x):
+        return self.clf(x)[1].unsqueeze(-1)
+
+def tile_cams(clf, tiles, method: str = "gradcam") -&gt; np.ndarray:
+    """tiles: [45, 3, 224, 224] normalized. Returns [45, 224, 224] in [0, 1]."""
+    cls = GradCAM if method == "gradcam" else GradCAMPlusPlus
+    with cls(model=LogitOnly(clf).eval(), target_layers=[clf.encoder.features[-1]]) as cam:
+        return cam(input_tensor=tiles, targets=[ClassifierOutputTarget(0)] * N_TILES)
+
+def stitch(maps: np.ndarray, tile_probs: np.ndarray) -&gt; np.ndarray:
+    """Average overlapping tile maps, weighted by each tile's smoke probability."""
+    canvas = np.zeros((IMG_H, IMG_W), np.float32)
+    count = np.zeros_like(canvas)
+    for i in range(N_TILES):
+        y, x = tile_origin(i)
+        canvas[y:y + TILE, x:x + TILE] += maps[i] * tile_probs[i]
+        count[y:y + TILE, x:x + TILE] += 1
+    heat = canvas / np.maximum(count, 1)
+    return (255 * heat / max(float(heat.max()), 1e-6)).astype(np.uint8)   # C7 image</code></pre>
+<p><b>Pointing game:</b> for each check-set positive frame with boxes, the frame is a hit if the heatmap's maximum falls inside any ground-truth box. Report hit rate per method next to the random baseline (the share of the frame the boxes cover). For DINOv2, use Grad-CAM with a reshape transform to the 16 × 16 patch grid.</p>
+<h4>Definition of done</h4>
+<ul class="dod">
+  <li>D-Fire test mAP@50 (smoke class and overall) reported for the status report.</li>
+  <li>C6 and detector C5 for val and test; detector row in the main results table.</li>
+  <li>C7 for the check set and 3 demo fires; pointing table for Grad-CAM vs Grad-CAM++.</li>
+</ul>
+<div class="prompt"><div class="t">Prompt for your AI agent · Mansi</div>
+<pre><code>You are working in the SmokeSentry repo. Read AGENTS.md and docs/SYSTEM_DESIGN.html
+sections 4.7 (D-Fire), 7 (contracts C5, C6, C7) and 8.4 first.
+
+Task MV-1 and MV-2: write smokesentry/detector/prepare_dfire.py that arranges the
+downloaded D-Fire data under $SMOKESENTRY_DATA/yolo/dfire in Ultralytics format,
+creates a fixed 10% validation list from train with seed 255, and writes
+configs/detector/dfire_data.yaml (names: {0: smoke, 1: fire}). Then write
+smokesentry/detector/train.py with the two-stage calls from section 8.4, driven by
+OmegaConf configs, saving runs under runs/{run_id}. Add a --smoke-test flag that trains
+1 epoch on 20 images so it runs on a laptop CPU.
+
+Separately, implement smokesentry/explain/gradcam.py and stitch.py from section 8.4,
+with tests that check stitch() returns uint8 [1040, 1856] and handles overlaps.
+Run ruff and pytest. Never change contracts or tiling constants.</code></pre></div>
+
+<!-- ============================================================ -->
+<h2 id="experiments"><span class="num">9</span>Experiment matrix</h2>
+<p>Every run has a config file, a <code>run_id</code>, and a C8 metrics file. Run IDs follow <code>{stage}-{model}-{encoder}-T{T}-s{seed}-{yyyymmdd}</code>, for example <code>temporal-cfc-mnv3l-v1-T4-s0-20261101</code>.</p>
+<div class="tablewrap"><table>
+<tr><th>ID</th><th>Question</th><th>Configurations</th><th>Seeds</th><th>Owner</th><th>Priority</th><th>Due</th></tr>
+<tr><td>E1</td><td>CNN vs transformer tile encoder</td><td>MobileNetV3-Large · DINOv2 frozen · DINOv2 last 4 blocks; each scored alone (T = 1, max over tiles)</td><td>3</td><td><span class="owner o-manav">Manav</span></td><td>Must</td><td>Nov 8</td></tr>
+<tr><td>E2</td><td>Does temporal confirmation help, and does CfC beat LSTM and GRU?</td><td>none (T = 1) + {LSTM, GRU, CfC} × T ∈ {2, 4, 8} = 10 configs, on the best encoder; repeat the best 4 on the other encoder</td><td>3</td><td><span class="owner o-naman">Naman</span></td><td>Must (core)</td><td>Nov 15</td></tr>
+<tr><td>E3</td><td>Is CfC's gain about time-awareness?</td><td>CfC with/without <code>timespans</code>; LSTM with/without the dt feature; at the best T</td><td>3</td><td><span class="owner o-naman">Naman</span></td><td>Must</td><td>Nov 15</td></tr>
+<tr><td>E4</td><td>Does cross-tile context matter?</td><td>Aggregator: transformer vs mean vs max, at the best temporal config</td><td>3</td><td><span class="owner o-naman">Naman</span></td><td>Should</td><td>Nov 15</td></tr>
+<tr><td>E5</td><td>Detector: does FIgLib fine-tuning close the domain gap?</td><td>YOLO11s D-Fire only vs D-Fire → FIgLib; D-Fire mAP@50, FIgLib check-set mAP@50, FIgLib image F1 and TTD</td><td>1 (3 if time)</td><td><span class="owner o-mansi">Mansi</span></td><td>Must</td><td>Nov 8</td></tr>
+<tr><td>E6</td><td>Are the explanations right?</td><td>Grad-CAM vs Grad-CAM++ pointing accuracy on the check set, vs random baseline</td><td>—</td><td><span class="owner o-mansi">Mansi</span></td><td>Should</td><td>Nov 15</td></tr>
+<tr><td>E7</td><td>Optional: motion channel</td><td>MOG2 background difference as an extra input channel to the encoder</td><td>1</td><td><span class="owner o-manav">Manav</span></td><td>Could</td><td>If time</td></tr>
+</table></div>
+<p>E2 is 10 configurations × 3 seeds = 30 temporal runs per encoder. Because they read cached features, each run trains only the small head (well under a million parameters), so the full sweep fits in a few GPU sessions.</p>
+<h4>What every run saves (in <code>runs/{run_id}/</code>)</h4>
+<ul>
+  <li><code>config.yaml</code>: the fully resolved config, including <code>git_commit</code> and the encoder's <code>meta.json</code> hash.</li>
+  <li><code>train_log.csv</code>: epoch, train loss, val loss, val F1, learning rate, seconds.</li>
+  <li><code>best.pt</code> (checkpoints also copied to the shared Drive folder).</li>
+  <li><code>preds_val.parquet</code>, <code>preds_test.parquet</code> (C5) and <code>metrics_{split}.json</code> (C8).</li>
+</ul>
+
+<!-- ============================================================ -->
+<h2 id="eval"><span class="num">10</span>Evaluation</h2>
+<p>One harness scores every model from its C5 file: <code>python -m smokesentry.eval.run_eval --run runs/{run_id} --split test</code>. Test is scored only for finished models; all tuning uses val.</p>
+<h3>10.1 Metric definitions</h3>
+<div class="tablewrap"><table>
+<tr><th>Metric</th><th>Definition</th></tr>
+<tr><td>Accuracy, precision, recall, F1</td><td>Frame level over all frames of the split, at the threshold chosen on val (0.5 by default)</td></tr>
+<tr><td>TTD (SmokeyNet)</td><td>Per fire: minutes from the first positive frame to the first positive frame predicted positive. Averaged over fires that are detected; missed fires counted separately</td></tr>
+<tr><td>Alarm TTD</td><td>Same, but using the alarm rule (θ, k) instead of a single frame</td></tr>
+<tr><td>Penalized TTD (pTTD)</td><td>Alarm TTD with a missed fire charged the full post-ignition horizon of that fire (about 40 min)</td></tr>
+<tr><td>Detection rate @ 2 and 5 min</td><td>Share of fires with an alarm within 2 or 5 minutes of the first positive frame</td></tr>
+<tr><td>False alarms per camera-hour</td><td>Number of alarm runs that start before ignition, divided by the total pre-ignition time of all fires in the split</td></tr>
+<tr><td>Cloud false alarm rate</td><td>False positive rate on pre-ignition frames of fires tagged cloudy in <code>cloud_tags_v1.csv</code></td></tr>
+<tr><td>Latency</td><td>Mean ms per frame (45 tiles + temporal + aggregator) after 50 warm-up runs, 200 timed, on CPU and on one GPU, batch 1 frame</td></tr>
+</table></div>
+<pre><code># smokesentry/eval/ttd.py (reference implementation)
+import numpy as np
+import pandas as pd
+
+def ttd_smokeynet(df: pd.DataFrame, threshold: float) -&gt; tuple[float, int]:
+    """df: C5 rows for one split. Returns (mean TTD in minutes over detected fires, n missed)."""
+    ttds, missed = [], 0
+    for _, g in df.sort_values("offset_s").groupby("fire_id"):
+        pos = g[g["label"] == 1]
+        if pos.empty:
+            continue
+        first_pos = pos["offset_s"].iloc[0]
+        hit = pos[pos["p_smoke"] &gt;= threshold]
+        if hit.empty:
+            missed += 1
+            continue
+        ttds.append((hit["offset_s"].iloc[0] - first_pos) / 60.0)
+    return (float(np.mean(ttds)) if ttds else float("nan")), missed
+
+def camera_hours(df: pd.DataFrame) -&gt; float:
+    """Total pre-ignition time across fires, in hours."""
+    hours = 0.0
+    for _, g in df.groupby("fire_id"):
+        neg = g[g["offset_s"] &lt; 0]["offset_s"]
+        if len(neg):
+            hours += (0 - neg.min()) / 3600.0
+    return hours</code></pre>
+<h3>10.2 Reporting rules</h3>
+<ul>
+  <li>Report mean ± standard deviation over 3 seeds. SmokeyNet reports the mean of 5 runs; say so next to its numbers.</li>
+  <li>The test split has about 41 camera-hours of pre-ignition footage. Report raw false-alarm event counts next to the rate, because a handful of events moves the rate a lot.</li>
+  <li>Report the full (θ, k) trade-off curve on val as a figure; put only the chosen operating point in the main table.</li>
+  <li>Compare to published numbers only for metrics computed the same way (F1 and SmokeyNet TTD). Alarm metrics are ours.</li>
+</ul>
+<h3>10.3 Main results table (target layout)</h3>
+<div class="tablewrap"><table>
+<tr><th>Model</th><th>Encoder</th><th>T</th><th>F1</th><th>TTD (min)</th><th>Alarm pTTD (min)</th><th>FA / camera-hour</th><th>Cloud FA rate</th><th>Latency CPU (ms)</th></tr>
+<tr><td>SmokeyNet (published)</td><td>ResNet34</td><td>2</td><td>82.59</td><td>3.12</td><td>—</td><td>—</td><td>—</td><td>—</td></tr>
+<tr><td>Wang et al. (published)</td><td>ContrastSwin</td><td>2</td><td>84.05</td><td>2.26</td><td>—</td><td>—</td><td>—</td><td>—</td></tr>
+<tr><td>YOLO11s detector</td><td>—</td><td>1</td><td colspan="6" class="muted">filled from C8</td></tr>
+<tr><td>Encoder only (max tile)</td><td>MNV3-L / DINOv2</td><td>1</td><td colspan="6" class="muted">filled from C8</td></tr>
+<tr><td>+ aggregator, no temporal</td><td>best</td><td>1</td><td colspan="6" class="muted">filled from C8</td></tr>
+<tr><td>LSTM / GRU / CfC</td><td>best</td><td>2, 4, 8</td><td colspan="6" class="muted">filled from C8</td></tr>
+</table></div>
+
+<!-- ============================================================ -->
+<h2 id="app"><span class="num">11</span>App and API</h2>
+<p>The app is a thin viewer over files the models already produced. Replay mode reads C1, C5, C6 and C7 from disk; it does not run models. Live mode (optional, after Nov 18) uses <code>inference/pipeline.py</code>.</p>
+<div class="tablewrap"><table>
+<tr><th>Method</th><th>Path</th><th>Returns</th></tr>
+<tr><td>GET</td><td><code>/api/fires?split=test</code></td><td><code>[{fire_id, camera, n_frames, first_pos_offset}]</code></td></tr>
+<tr><td>GET</td><td><code>/api/fires/{fire_id}/timeline?run_id=…</code></td><td><code>{offsets[], p_smoke[], labels[], alarm_offset, theta, k}</code></td></tr>
+<tr><td>GET</td><td><code>/api/frames/{fire_id}/{offset_s}/image</code></td><td>Processed JPEG</td></tr>
+<tr><td>GET</td><td><code>/api/frames/{fire_id}/{offset_s}/overlays?run_id=…&amp;det_run=…&amp;xai_run=…</code></td><td><code>{p_tiles[45], boxes[], heatmap_url | null}</code></td></tr>
+<tr><td>WS</td><td><code>/api/replay/{fire_id}?run_id=…&amp;speed=10</code></td><td>Streams one message per frame in time order, <code>{offset_s, p_smoke, alarm}</code>; speed 10 = one simulated minute every 6 s</td></tr>
+<tr><td>GET</td><td><code>/api/health</code></td><td><code>{"ok": true}</code></td></tr>
+</table></div>
+<pre><code># run locally
+python -m uvicorn smokesentry.app.server:app --reload --port 8000
+# open http://localhost:8000  (static/index.html: frame, 9x5 tile grid, boxes, heatmap toggle, timeline)</code></pre>
+<p>The page is plain HTML and JavaScript served by FastAPI. A React rewrite is optional after the models are done; it earns no grade on its own.</p>
+
+<!-- ============================================================ -->
+<h2 id="git"><span class="num">12</span>Git workflow</h2>
+<h3>12.1 Repository setup (Naman, today)</h3>
+<ol>
+  <li>Create a private GitHub repository named <code>smokesentry</code> and push the scaffold.</li>
+  <li>Invite Ayush, Manav and Mansi as collaborators with write access.</li>
+  <li>Protect <code>main</code>: pull requests only, 1 approval, CI must pass, no force pushes.</li>
+  <li>Create one issue per task ID in section 8, assign the owner, label it (<code>data</code>, <code>encoder</code>, <code>temporal</code>, <code>detector</code>, <code>xai</code>, <code>eval</code>, <code>app</code>, <code>report</code>), and add a milestone per date in section 14.</li>
+</ol>
+<h3>12.2 Daily rules</h3>
+<ul>
+  <li>Branch per task: <code>{initials}/{task-id}-{short-name}</code>, e.g. <code>nc/NC-2-temporal-models</code>.</li>
+  <li>Small PRs (under about 400 changed lines). The PR description says which task ID it closes and pastes the <code>pytest</code> output.</li>
+  <li>Never commit data, checkpoints, parquet, npz or <code>.env</code>. Large files go to the shared Drive folder; the PR links to them.</li>
+  <li>Notebooks are for exploration only; clear outputs before committing; nothing imports from <code>notebooks/</code>.</li>
+  <li>Merge to <code>main</code> at least every two days so integration problems show up early.</li>
+  <li>Any change to <code>contracts.py</code>, <code>tiling.py</code>, <code>paths.py</code>, the split file or this document needs approval from all four.</li>
+</ul>
+<pre><code># .github/CODEOWNERS  (replace with real GitHub usernames)
+/smokesentry/data/        @ayush-gh
+/smokesentry/eval/        @ayush-gh
+/smokesentry/app/         @ayush-gh
+/smokesentry/encoder/     @manav-gh
+/smokesentry/temporal/    @naman-gh
+/smokesentry/detector/    @mansi-gh
+/smokesentry/explain/     @mansi-gh
+/smokesentry/contracts.py @ayush-gh @manav-gh @naman-gh @mansi-gh
+/smokesentry/data/tiling.py @ayush-gh @manav-gh @naman-gh @mansi-gh
+/docs/                    @ayush-gh @manav-gh @naman-gh @mansi-gh</code></pre>
+<pre><code># .github/workflows/ci.yml
+name: ci
+on: [pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.11"}
+      - run: pip install -r requirements.txt --extra-index-url https://download.pytorch.org/whl/cpu
+      - run: pip install -e .
+      - run: ruff check .
+      - run: SMOKESENTRY_DATA=$RUNNER_TEMP/data python scripts/make_fake_data.py
+      - run: SMOKESENTRY_DATA=$RUNNER_TEMP/data pytest -q</code></pre>
+
+<!-- ============================================================ -->
+<h2 id="agents"><span class="num">13</span>Working with AI agents</h2>
+<p>All four of us use AI coding agents. They are fast and confident, and they will happily change a column name or invent a threshold if nothing stops them. These rules keep four agents from producing four incompatible codebases.</p>
+<div class="cards">
+  <div class="card"><h4>Give context, not just a task</h4><p>Start every session by pointing the agent at <code>AGENTS.md</code> and the exact sections of this document. The prompts in section 8 already do this.</p></div>
+  <div class="card"><h4>Plan, then code</h4><p>Ask for a short plan and a list of files it will touch before it writes code. Reject plans that edit files outside your folder.</p></div>
+  <div class="card"><h4>One task ID per session</h4><p>Small, finished, tested pieces merge cleanly. A whole-component prompt produces a large diff nobody reviews.</p></div>
+  <div class="card"><h4>You own the diff</h4><p>Read every changed line before you commit. Run the tests yourself. If you cannot explain a line in the PR, do not merge it.</p></div>
+  <div class="card"><h4>Numbers come from runs</h4><p>Never let an agent write a metric, a table value or a "result" into the report or README. Numbers only come from C8 files.</p></div>
+  <div class="card"><h4>Ask, do not guess</h4><p>Tell the agent to stop and ask when this document is ambiguous. Then fix the document so the next person's agent does not hit the same gap.</p></div>
+</div>
+<h3>13.1 AGENTS.md (put this at the repo root; copy it to CLAUDE.md)</h3>
+<p>Claude Code reads <code>CLAUDE.md</code>. For Cursor, if your version does not pick up <code>AGENTS.md</code> automatically, add the same text as a project rule under <code>.cursor/rules/</code>.</p>
+<pre><code># AGENTS.md -- rules for AI coding agents in the SmokeSentry repo
+
+## Project
+SmokeSentry detects wildfire smoke in HPWREN camera frames (FIgLib dataset).
+Pipeline: frame -&gt; 45 tiles (224px, stride 204) -&gt; tile encoder -&gt; cached features
+-&gt; temporal model per tile (none/LSTM/GRU/CfC) -&gt; cross-tile transformer -&gt; p(smoke)
+-&gt; alarm rule. Detector (YOLO11s) and Grad-CAM only feed the app.
+The full design is docs/SYSTEM_DESIGN.html. Read the sections named in your task first.
+
+## Hard rules
+1. Never change smokesentry/contracts.py, smokesentry/data/tiling.py, smokesentry/paths.py,
+   data/splits/*, or docs/ unless the human explicitly asks in this session.
+2. Only edit files inside the folder of the task's owner (see .github/CODEOWNERS)
+   plus tests/ and configs/ for that component.
+3. All paths come from smokesentry.paths (env var SMOKESENTRY_DATA). No absolute paths.
+   Use pathlib so code runs on Windows, macOS and Linux.
+4. No magic numbers in code: tile geometry comes from tiling.py; hyperparameters come
+   from configs/*.yaml (OmegaConf).
+5. Every file written for another stage must pass its validator in contracts.py.
+6. Seed everything with smokesentry.utils.seed_everything(seed).
+7. Never download data from library code; only from smokesentry/data/download_*.py.
+8. Never invent results, metrics or citations. Results only come from
+   runs/{run_id}/metrics_{split}.json produced by smokesentry.eval.run_eval.
+9. Never tune anything on the test split. Use val.
+10. Ask before adding a dependency that is not in requirements.txt.
+
+## Code style
+- Python 3.11, type hints on public functions, short docstrings that state tensor shapes.
+- Prefer small functions; no notebooks in the import path.
+- Every module gets a test in tests/ that runs on CPU on the fake data in under 1 minute.
+
+## Before you say you are done
+- ruff check .            (must pass)
+- pytest -q               (must pass)
+- Run the module once with --smoke-test on $SMOKESENTRY_DATA/fake.
+- Summarize: files changed, what you ran, anything you were unsure about.</code></pre>
+<h3>13.2 Prompt pattern for any new task</h3>
+<div class="prompt"><div class="t">Reusable prompt</div>
+<pre><code>Read AGENTS.md and docs/SYSTEM_DESIGN.html sections [list sections].
+Task [ID]: [one-sentence goal].
+Inputs: [contracts you read]. Outputs: [contracts you write, with paths].
+Constraints: follow the spec in section [X] exactly; do not edit files outside [folder].
+First reply with a plan: files to create or change, functions with signatures, tests.
+Wait for my OK, then implement, run ruff and pytest, and summarize what you ran.</code></pre></div>
+
+<!-- ============================================================ -->
+<h2 id="timeline"><span class="num">14</span>Timeline</h2>
+<p>The proposal's dates slipped by about three weeks. This plan protects the deep learning comparisons and keeps the proposal's Nov 18 code freeze and Dec 2 presentation.</p>
+<div class="tablewrap"><table>
+<tr><th>Date</th><th>Milestone</th><th>Who</th><th>Gate (must be true)</th></tr>
+<tr><td>Sat Oct 24</td><td>Repo scaffold pushed; contracts, tiling, fake data; FIgLib and D-Fire downloads started; D-0 resolved</td><td>Naman (repo), Ayush (data), Mansi (D-Fire)</td><td><code>pytest</code> passes on fake data for everyone</td></tr>
+<tr><td>Sun Oct 25</td><td>C1, processed frames, C3; encoder and temporal loops run on fake data; YOLO D-Fire training running</td><td>All</td><td>C1 validator passes on real data</td></tr>
+<tr><td>Mon Oct 26</td><td>MobileNetV3 trained (seed 0); eval harness v0; dataset stats; D-Fire mAP</td><td>Manav, Ayush, Mansi</td><td>First real val F1 exists</td></tr>
+<tr><td>Tue Oct 27</td><td>C4 <code>mnv3l-v1</code>; first temporal runs (none-T1, LSTM-T2); report draft complete by 8 pm</td><td>Manav, Naman, all</td><td>Every number in the draft comes from a C8 file</td></tr>
+<tr><td><b>Wed Oct 28</b></td><td><b>Status report submitted (PDF, by 4:59 pm)</b></td><td>All</td><td>17 papers summarized, APA checked</td></tr>
+<tr><td>Sun Nov 1</td><td>DINOv2 caches; GRU and CfC running; alarm sweep; FIgLib boxes converted</td><td>Manav, Naman, Mansi</td><td>All E2 configs run at least once</td></tr>
+<tr><td>Wed Nov 4</td><td>Detector fine-tuned on FIgLib; detector C5; latency table; cloud tags</td><td>Mansi, Manav, Ayush</td><td>Detector row in the results table</td></tr>
+<tr><td>Sun Nov 8</td><td>E1 and E5 final; Grad-CAM heatmaps; replay app v1</td><td>Manav, Mansi, Ayush</td><td>App replays one test fire with real predictions</td></tr>
+<tr><td>Sun Nov 15</td><td>E2 to E4 with 3 seeds; pointing game; report tables generated</td><td>Naman, Mansi, Ayush</td><td>Main results table complete</td></tr>
+<tr><td><b>Wed Nov 18</b></td><td><b>Code freeze</b>; full test evaluation; optional live mode starts</td><td>All</td><td>Fresh clone + README reproduces one result</td></tr>
+<tr><td>Nov 18 to late Nov</td><td>Final report, slides, demo video; Canvas submission</td><td>All</td><td>Canvas date</td></tr>
+<tr><td><b>Wed Dec 2</b></td><td><b>Final presentation with live demo</b></td><td>All</td><td>Replay demo rehearsed twice</td></tr>
+</table></div>
+
+<!-- ============================================================ -->
+<h2 id="report"><span class="num">15</span>Status report checklist (due Wed Oct 28)</h2>
+<p>The report is graded on literature (10), APA citations (5), progress (5), difficulties and findings (5) and remaining tasks (5). Report what is real; partial results described honestly score better than claims.</p>
+<div class="tablewrap"><table>
+<tr><th>Section</th><th>Content</th><th>Writer</th><th>Inputs needed by Tue Oct 27, 6 pm</th></tr>
+<tr><td>Progress</td><td>Repo, contracts, data pipeline, models implemented, runs completed</td><td><span class="owner o-naman">Naman</span> compiles</td><td>Each owner: 3 to 5 bullets of what is done, with links to PRs</td></tr>
+<tr><td>Findings</td><td>Dataset statistics; MobileNetV3 val F1; first temporal result; D-Fire mAP; Grad-CAM examples</td><td>Each owner, their part</td><td>C8 files, 2 dataset figures, 2 Grad-CAM figures</td></tr>
+<tr><td>Difficulties</td><td>The 3-week slip; annotation availability; dataset size; domain gap; four-person integration; and how each is handled (contracts, fake data, timeline)</td><td>All</td><td>One paragraph each</td></tr>
+<tr><td>Remaining tasks</td><td>Section 14 timeline from Oct 28 onward, as a table</td><td><span class="owner o-naman">Naman</span></td><td>This document</td></tr>
+<tr><td>Literature review</td><td>17 papers, each 1 paragraph in your own words: what, finding, limitation, link to SmokeSentry</td><td>Per the writer table in the research doc</td><td>Ayush 4, Manav 4, Naman 5, Mansi 4</td></tr>
+<tr><td>References</td><td>APA 7, alphabetical; fix the [check] items</td><td><span class="owner o-mansi">Mansi</span> checks format</td><td>All summaries done</td></tr>
+</table></div>
+<ul class="dod">
+  <li>At least 3 pages excluding references; exported to PDF.</li>
+  <li>No copied text from papers; no AI-written summaries pasted as is.</li>
+  <li>Generative AI use disclosed as in the proposal.</li>
+</ul>
+
+<!-- ============================================================ -->
+<h2 id="risks"><span class="num">16</span>Risks and open questions</h2>
+<div class="tablewrap"><table>
+<tr><th>Risk</th><th>Impact</th><th>Mitigation</th><th>Owner</th></tr>
+<tr><td>FIgLib masks and boxes cannot be found</td><td>No tile labels; weaker encoder; no check set</td><td>D-0 fallbacks: CCPE re-annotated boxes, email authors, image-label training with max over tiles</td><td><span class="owner o-ayush">Ayush</span></td></tr>
+<tr><td>Download slower than expected</td><td>Blocks encoder training</td><td>Start today; process fires as they arrive; train first on whatever fires are ready</td><td><span class="owner o-ayush">Ayush</span></td></tr>
+<tr><td>GPU time on Colab runs out</td><td>Delays E1 and E2</td><td>Cache features once; DINOv2 frozen uses cached features; use SJSU HPC for long jobs</td><td>All</td></tr>
+<tr><td>CfC does not beat LSTM</td><td>Weaker headline</td><td>The comparison, window sweep and E3 ablation are the result either way</td><td><span class="owner o-naman">Naman</span></td></tr>
+<tr><td>DINOv2 does not beat MobileNetV3</td><td>Same</td><td>Present as an accuracy and latency trade-off, as the literature predicts</td><td><span class="owner o-manav">Manav</span></td></tr>
+<tr><td>Agents change contracts silently</td><td>Integration breaks</td><td>CODEOWNERS, validators in CI, AGENTS.md rule 1</td><td>All</td></tr>
+<tr><td>Small test set (62 fires, about 41 camera-hours)</td><td>Noisy false-alarm rates</td><td>Report event counts and seed variance; add <code>test2</code> if newer fires exist</td><td><span class="owner o-ayush">Ayush</span></td></tr>
+</table></div>
+
+<!-- ============================================================ -->
+<h2 id="glossary"><span class="num">17</span>Glossary</h2>
+<div class="tablewrap"><table>
+<tr><th>Term</th><th>Meaning here</th></tr>
+<tr><td>Fire / sequence</td><td>One FIgLib folder: one camera's view of one ignition, about 81 frames</td></tr>
+<tr><td>Frame</td><td>One image; identified by <code>fire_id</code> and <code>offset_s</code></td></tr>
+<tr><td>Offset</td><td>Seconds from the first visible plume; negative before ignition</td></tr>
+<tr><td>Tile</td><td>One of 45 crops of 224×224 px from a processed frame</td></tr>
+<tr><td>Window (T)</td><td>The current frame plus the T − 1 frames before it</td></tr>
+<tr><td>dt</td><td>Minutes between consecutive available frames; usually 1, larger where frames are missing</td></tr>
+<tr><td>CfC</td><td>Closed-form continuous-time network (liquid network family) that takes elapsed time as input</td></tr>
+<tr><td>TTD</td><td>Time to detection, in minutes after the first positive frame</td></tr>
+<tr><td>pTTD</td><td>Penalized TTD: a missed fire is charged the full horizon</td></tr>
+<tr><td>Alarm (θ, k)</td><td>Alert when <code>p_smoke ≥ θ</code> for k consecutive frames</td></tr>
+<tr><td>Camera-hour</td><td>One hour of one camera's pre-ignition footage; the denominator for false alarm rates</td></tr>
+<tr><td>Check set</td><td>10 annotated fires held out from all training, used for explanation and box checks</td></tr>
+<tr><td>Contract (C1 to C9)</td><td>A fixed file or API format that crosses ownership boundaries</td></tr>
+</table></div>
+<p class="muted" style="margin-top:40px">SmokeSentry · DATA 255 Group 6 · System design v1.0 · Edit through pull requests only.</p>
+</main>
+</div>
+<script>
+(function(){
+  var btn=document.getElementById('themebtn');
+  function cur(){return document.documentElement.getAttribute('data-theme')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');}
+  btn.addEventListener('click',function(){document.documentElement.setAttribute('data-theme',cur()==='dark'?'light':'dark');});
+  document.querySelectorAll('pre').forEach(function(pre){
+    var b=document.createElement('button');b.className='copy';b.type='button';b.textContent='Copy';
+    b.addEventListener('click',function(){
+      var txt=pre.querySelector('code')?pre.querySelector('code').innerText:pre.innerText;
+      navigator.clipboard.writeText(txt).then(function(){b.textContent='Copied';setTimeout(function(){b.textContent='Copy';},1200);});
+    });
+    pre.appendChild(b);
+  });
+})();
+</script>
+</body>
+</html>
