@@ -1,5 +1,5 @@
 # SmokeSentry — Project Context
-_Last updated: 2026-10-26 13:20 PT (Ayush Gawai) — commit 4d5d544_
+_Last updated: 2026-10-26 13:25 PT (Ayush Gawai) — commit f9d40fe_
 
 <!--
 How to update (AGENTS.md rule 11): every commit that changes anything outside this file must also
@@ -10,9 +10,9 @@ real short sha. Results are copied from runs/*/metrics_*.json only, never typed 
 
 ## Current state
 - Works: full starter pipeline on fake data (C1→C8, app, detector, Grad-CAM), checked step by step in a fresh clone on 2026-10-26.
-- Works on real data: FIgLib index, MIL encoder, five temporal runs, and Grad-CAM on the check set. All of those finished on the RTX 5080 at 08:37 PT. The GPU is idle.
-- Running: D-Fire download and YOLO11s training on the RTX 5080. The author OneDrive link returns 403, so the images are the Hugging Face mirror `hanvithSai/gavin-dfire-raw` (Kaggle `shubhamkarande13/d-fire`, train and test folders). Train override is epochs 60, batch 16, workers 0.
-- Blocked: masks are still not public. There is no mAP until this detector run writes `smokesentry_meta.json`.
+- Works on real data: FIgLib index, MIL encoder, five temporal runs, and Grad-CAM on the check set. Those finished on the RTX 5080 at 08:37 PT.
+- Running: YOLO11s on D-Fire, started 13:19 PT, epoch 1 of 60, batch 16, workers 0, about 4.3 GB on the RTX 5080. Images on disk: 17221 train and 4306 test, from the Hugging Face mirror `hanvithSai/gavin-dfire-raw` (Kaggle `shubhamkarande13/d-fire`). The author OneDrive link returns 403.
+- Blocked: masks are still not public. There is no mAP until `runs/det-yolo11s-dfire-s0/smokesentry_meta.json` exists.
 - Design doc in the repo is still v1.0; the decisions below are not in it yet.
 
 ## Deadlines
@@ -25,10 +25,10 @@ real short sha. Results are copied from runs/*/metrics_*.json only, never typed 
 ## Who is doing what right now
 | Person | Task IDs | Branch | Status |
 |---|---|---|---|
-| Naman Chheda | repo setup (12.1), NC-1–NC-3 starter, smoke test + CONTEXT.md | main | starter code merged; NC-4 waits for the mnv3l-v1 feature cache |
-| Ayush Gawai | AG-0, AG-2–AG-7, real-data runs for the status report | `ag/real-data` | data, encoder, temporal, and Grad-CAM finished on the GPU machine; detector skipped (no D-Fire) |
-| Manav Patel | MP-1–MP-3 | — | starter code on main; MP-3 (real training) not reported yet (Manav: please update) |
-| Mansi Verma | MV-1–MV-3 | — | starter code on main; D-Fire training not reported yet (Mansi: please update) |
+| Naman Chheda | repo setup (12.1), NC-1–NC-3 starter, smoke test + CONTEXT.md | main | val numbers for the status report are in FOR THE REPORT on `ag/real-data`. Feature cache is on the GPU machine at `C:\SmokeSentry\data\features\mnv3l-v1` |
+| Ayush Gawai | AG-0, AG-2–AG-7, real-data runs for the status report | `ag/real-data` | data, encoder, temporal, and Grad-CAM are done. D-Fire training is in progress on the GPU machine |
+| Manav Patel | MP-1–MP-3 | — | status-report MIL run is `encoder-mnv3l-s0-20261026` (early stop epoch 6, best val F1 in the table below) |
+| Mansi Verma | MV-1–MV-3 | — | YOLO11s D-Fire training is running on the GPU machine (`det-yolo11s-dfire-s0`). mAP is not written yet |
 
 ## Results so far
 Numbers are copied from `runs/*/metrics_*.json` only, never typed from memory.
@@ -53,6 +53,7 @@ Numbers are copied from `runs/*/metrics_*.json` only, never typed from memory.
 | 2026-10-26 | Design doc v1.1 will carry the fixes found while building the starter code (see Known issues) | Keep the doc the source of truth; v1.1 is not in the repo yet |
 | 2026-10-26 | CfC receives timespans as `[B*45, T, d]` instead of `[B*45, T]` | ncps 1.0.1 squeezes `timespans[:, t]`, so `[B*45, T]` crashes; same values, broadcast over units (`temporal/models.py`) |
 | 2026-10-26 | Split rule for `figlib_split_v1.csv` (script output of `python -m smokesentry.data.make_split`) | SmokeyNet's list is unreachable. Claude and Codex both said: drop monochrome cameras, never put two cameras of one fire in different splits, hold out 2022+. Seed 255 is already the project's split seed. Counts below are from that script, not estimated |
+| 2026-10-26 | D-Fire images come from Hugging Face `hanvithSai/gavin-dfire-raw` (Kaggle `shubhamkarande13/d-fire`), and the real train uses epochs 60, batch 16, workers 0 | The author OneDrive link returns 403. Batch 16 is the 16 GB laptop override of the yaml default 32. Windows DataLoader workers stay at 0 |
 
 ## Known issues / open questions
 - Design doc v1.0 disagrees with the decisions above (split source, 10 vs 9 check fires, MIL) and lacks AGENTS.md rule 11 in section 13.1. Needs v1.1.
@@ -71,7 +72,8 @@ Numbers are copied from `runs/*/metrics_*.json` only, never typed from memory.
 ## Change log
 | Date | Author | Commit | What changed |
 |---|---|---|---|
-| 2026-10-26 | Ayush Gawai | pending | Detector train forwards a `workers` override. D-Fire is being fetched from the public Hugging Face mirror because the author OneDrive link returns 403. |
+| 2026-10-26 | Ayush Gawai | pending | Status for the group: D-Fire training is in progress (17221 train / 4306 test). mAP is still not written. |
+| 2026-10-26 | Ayush Gawai | f9d40fe | Detector train forwards a `workers` override. D-Fire is fetched from the public Hugging Face mirror because the author OneDrive link returns 403. |
 | 2026-10-26 | Ayush Gawai | 4d5d544 | Copied val metrics and pointing summaries into FOR THE REPORT. Pipeline finished 08:37 PT. Detector was skipped. |
 | 2026-10-26 | Ayush Gawai | 9f5d5d9 | Copied `index/stats.json` into FOR THE REPORT. MIL encoder training was running on the RTX 5080. |
 | 2026-10-26 | Ayush Gawai | 0497849 | Two 2025 sequences store some offsets twice (`+` and `%%2B`). The index keeps the plain filename so frame_id stays unique. Those sequences are test2. |
@@ -98,9 +100,9 @@ Numbers are copied from `runs/*/metrics_*.json` only, never typed from memory.
 ## Next steps
 1. Everyone: `git pull`, `git config core.hooksPath .githooks`, read this file, run `python scripts/smoke_test.py`.
 2. Naman: replace the CODEOWNERS placeholders with real usernames and protect `main` (PRs only, 1 approval, CI must pass).
-3. Ayush: data, MIL encoder, temporal val table, and Grad-CAM finished on the GPU machine. D-Fire is the missing piece. `docs/data_notes.md` is not edited in this pass.
+3. Ayush: data, MIL encoder, temporal val table, and Grad-CAM are done. D-Fire training is running; copy mAP from `smokesentry_meta.json` when `DONE` appears. `docs/data_notes.md` is not edited in this pass.
 4. Manav: the status-report MIL run is `encoder-mnv3l-s0-20261026` on the GPU machine (early stop epoch 6). Features are in `features/mnv3l-v1`.
-5. Mansi: D-Fire images are the Hugging Face mirror of the Kaggle copy, downloading on the GPU machine now. YOLO11s train is epochs 60, batch 16, workers 0.
+5. Mansi: YOLO11s is training on the GPU machine (epochs 60, batch 16, workers 0). Images are the Hugging Face mirror, 17221 train and 4306 test.
 6. Naman: design doc v1.1 PR with the decisions and fixes above. none-T1 and LSTM-T2 already have val metrics on `ag/real-data`.
 7. All: status report by Wed Oct 28, 4:59 pm PT; every number from a C8 file.
 
@@ -161,11 +163,11 @@ Overall: 41447 frames, positive share 0.5066952976089946, 98 fires with at least
 | cfc T2 | 0.6697867914716589 | 0.5035183737294762 | 1.0 | 0.05 | 0.0 | null | 0.0 | 0.0 |
 | cfc T4 | 0.6697867914716589 | 0.5035183737294762 | 1.0 | 0.05 | 0.0 | 18.833333333333332 | 0.015625 | 0.3284971256501506 |
 
-D-Fire mAP@50: not run. `04_detector` was skipped because `raw/dfire/train/images` is not on the machine.
+D-Fire mAP@50: not run. Training started 13:19 PT (`epochs=60`, `batch=16`, `workers=0`). On disk: 17221 train images and 4306 test images, from Hugging Face `hanvithSai/gavin-dfire-raw` because the author OneDrive link returns 403. The number will be in `runs/det-yolo11s-dfire-s0/smokesentry_meta.json` after `DONE`.
 
 **Grad-CAM** on the 309 boxed positive check frames. Grad-CAM hit rate 0.032362459546925564 (random baseline 0.00811980621957972), heatmaps in `runs/xai-gradcam-mnv3l-s0-20261026/heatmaps`. Grad-CAM++ hit rate 0.025889967637540454 (same baseline), heatmaps in `runs/xai-gradcampp-mnv3l-s0-20261026/heatmaps`.
 
 **Difficulties hit so far**
 - The Tar index and the label indexes use unquoted `href=` links, so the original folder crawler lists nothing. Label directories return 403 unless the URL ends in `index.html`.
 - Public boxes are 9 CSV files, all from 2016. There are no masks, so the encoder has to be MIL. The VOC xml files return 403.
-- D-Fire's OneDrive link returns 403 without a Microsoft login. The detector stage is waiting on the images.
+- D-Fire's OneDrive link returns 403 without a Microsoft login. Training is using the Hugging Face mirror instead. mAP is not written yet.
