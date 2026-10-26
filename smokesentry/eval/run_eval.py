@@ -1,0 +1,161 @@
+"""Score one run's C5 predictions and write C8 (design doc section 10).
+
+python -m smokesentry.eval.run_eval --run runs/<run_id> --split val|test
+    [--threshold T] [--theta TH --k K] [--tune-on-val [--baseline-run runs/<id>]] [--data-root DIR]
+
+With --tune-on-val, the frame threshold (best val F1) and the alarm (theta, k) are picked on
+preds_val.parquet: lowest penalized TTD whose FA/camera-hour stays at or below the single-frame
+baseline's rate at theta=0.5, k=1 (needs --baseline-run; without it there is no FA cap).
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+from collections.abc import Sequence
+from pathlib import Path
+
+import pandas as pd
+from omegaconf import OmegaConf
+
+from smokesentry import paths
+from smokesentry.contracts import validate_metrics, validate_preds
+from smokesentry.eval.false_alarms import cloud_fa_rate, fa_per_camera_hour, load_cloud_tags
+from smokesentry.eval.metrics import best_threshold_on_val, binary_metrics, threshold_grid
+from smokesentry.eval.ttd import alarm_ttd_summary, ttd_smokeynet
+from smokesentry.utils import get_git_commit, now_utc_iso
+
+
+def _clean(v):
+    """NaN -> None so the JSON stays valid."""
+    if isinstance(v, float) and math.isnan(v):
+        return None
+    return v
+
+
+def alarm_block(preds: pd.DataFrame, theta: float, k: int,
+                rate_minutes: Sequence[float] = (2, 5)) -> dict:
+    """The C8 "alarm" object for one (theta, k)."""
+    summ = alarm_ttd_summary(preds, theta, k, rate_minutes)
+    events, hours, rate = fa_per_camera_hour(preds, theta, k)
+    return {
+        "theta": float(theta), "k": int(k),
+        "ttd_mean_min": summ["ttd_mean_min"], "ttd_median_min": summ["ttd_median_min"],
+        "pttd_min": summ["pttd_min"],
+        "detect_rate_2min": summ.get("detect_rate_2min"),
+        "detect_rate_5min": summ.get("detect_rate_5min"),
+        "fa_events": int(events), "camera_hours": float(hours), "fa_per_camera_hour": rate,
+    }
+
+
+def compute_metrics(preds: pd.DataFrame, *, split: str, threshold: float, theta: float, k: int,
+                    cloudy: set[str] | None = None,
+                    rate_minutes: Sequence[float] = (2, 5)) -> dict:
+    """C5 rows of one split -> C8 dict (not yet validated or written)."""
+    m = binary_metrics(preds["label"].to_numpy(), preds["p_smoke"].to_numpy(), threshold)
+    ttd, missed = ttd_smokeynet(preds, threshold)
+    out = {
+        "run_id": str(preds["run_id"].iloc[0]), "split": split,
+        "n_fires": int(preds["fire_id"].nunique()), "n_frames": int(len(preds)),
+        "threshold": float(threshold), **{key: float(v) for key, v in m.items()},
+        "ttd_smokeynet_min": _clean(ttd), "n_fires_missed": int(missed),
+        "alarm": alarm_block(preds, theta, k, rate_minutes),
+        "cloud_fa_rate": cloud_fa_rate(preds, threshold, cloudy),
+        "latency_ms_per_frame": {"cpu": None, "gpu": None},
+        "git_commit": get_git_commit(), "created_utc": now_utc_iso(),
+    }
+    return out
+
+
+def alarm_sweep(preds: pd.DataFrame, thetas: Sequence[float], ks: Sequence[int],
+                rate_minutes: Sequence[float] = (2, 5)) -> pd.DataFrame:
+    """Full (theta, k) trade-off curve: one row per pair with pTTD and FA/camera-hour."""
+    return pd.DataFrame([alarm_block(preds, float(t), int(k), rate_minutes)
+                         for k in ks for t in thetas])
+
+
+def choose_operating_point(sweep: pd.DataFrame, fa_cap: float | None) -> tuple[float, int]:
+    """Lowest pTTD with fa_per_camera_hour <= fa_cap (no cap if None). If no pair meets the cap,
+    take the lowest FA rate instead. Ties: lower FA rate, then smaller k, then higher theta."""
+    s = sweep.copy()
+    s["fa"] = s["fa_per_camera_hour"].fillna(0.0)
+    s["pttd"] = s["pttd_min"].fillna(float("inf"))
+    ok = s if fa_cap is None else s[s["fa"] <= fa_cap + 1e-12]
+    if ok.empty:
+        ok = s[s["fa"] == s["fa"].min()]
+    best = ok.sort_values(["pttd", "fa", "k", "theta"], ascending=[True, True, True, False]).iloc[0]
+    return float(best["theta"]), int(best["k"])
+
+
+def tune_on_val(run: Path, cfg, baseline_run: Path | None = None) -> dict:
+    """Pick the frame threshold and (theta, k) on preds_val.parquet; writes the sweep CSV."""
+    val = pd.read_parquet(paths.preds_path(run, "val"))
+    validate_preds(val)
+    grid = threshold_grid(**cfg.threshold_grid)
+    thr, _ = best_threshold_on_val(val["label"].to_numpy(), val["p_smoke"].to_numpy(), grid)
+    fa_cap = None
+    if baseline_run is not None:
+        base = pd.read_parquet(paths.preds_path(baseline_run, "val"))
+        _, _, fa_cap = fa_per_camera_hour(base, cfg.alarm_sweep.baseline_theta,
+                                          cfg.alarm_sweep.baseline_k)
+    sweep = alarm_sweep(val, threshold_grid(**cfg.alarm_sweep.theta), list(cfg.alarm_sweep.k),
+                        list(cfg.detect_rate_minutes))
+    sweep.to_csv(Path(run) / "alarm_sweep_val.csv", index=False)
+    theta, k = choose_operating_point(sweep, fa_cap)
+    return {"threshold": thr, "theta": theta, "k": k, "fa_cap": fa_cap}
+
+
+def run_eval(run: str | Path, split: str, *, threshold: float | None = None,
+             theta: float | None = None, k: int | None = None, tune: bool = False,
+             baseline_run: str | Path | None = None, data_root: str | Path | None = None) -> Path:
+    """Score runs/{run_id}/preds_{split}.parquet and write metrics_{split}.json (C8)."""
+    cfg = OmegaConf.load(paths.configs_dir() / "eval.yaml")
+    run = Path(run)
+    preds = pd.read_parquet(paths.preds_path(run, split))
+    frames = None
+    try:
+        index_path = paths.frame_index_path(data_root)
+        if index_path.is_file():
+            frames = pd.read_parquet(index_path)
+            frames = frames[frames["split"] == split]
+    except RuntimeError:  # no data root configured: skip the coverage check
+        frames = None
+    validate_preds(preds, frames)
+    tuned = tune_on_val(run, cfg, Path(baseline_run) if baseline_run else None) if tune else {}
+    threshold = threshold if threshold is not None else tuned.get("threshold", cfg.threshold)
+    theta = theta if theta is not None else tuned.get("theta", cfg.alarm.theta)
+    k = k if k is not None else tuned.get("k", cfg.alarm.k)
+    metrics = compute_metrics(preds, split=split, threshold=float(threshold), theta=float(theta),
+                              k=int(k), cloudy=load_cloud_tags(paths.cloud_tags_file()),
+                              rate_minutes=list(cfg.detect_rate_minutes))
+    metrics["tuned_on"] = "val" if tune else None
+    validate_metrics(metrics)
+    out = paths.metrics_path(run, split)
+    out.write_text(json.dumps(metrics, indent=2), encoding="utf-8")
+    validate_metrics(out)
+    return out
+
+
+def main(argv: list[str] | None = None) -> None:
+    ap = argparse.ArgumentParser(description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--run", type=Path, required=True, help="runs/<run_id> folder")
+    ap.add_argument("--split", choices=["val", "test", "check", "test2"], required=True)
+    ap.add_argument("--threshold", type=float, default=None)
+    ap.add_argument("--theta", type=float, default=None)
+    ap.add_argument("--k", type=int, default=None)
+    ap.add_argument("--tune-on-val", action="store_true")
+    ap.add_argument("--baseline-run", type=Path, default=None,
+                    help="single-frame baseline run whose val FA rate caps the alarm sweep")
+    ap.add_argument("--data-root", type=Path, default=None)
+    args = ap.parse_args(argv)
+    out = run_eval(args.run, args.split, threshold=args.threshold, theta=args.theta, k=args.k,
+                   tune=args.tune_on_val, baseline_run=args.baseline_run,
+                   data_root=args.data_root)
+    print(out.read_text(encoding="utf-8"))
+    print(f"wrote {out}")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,16 @@
+# Evaluation harness settings (owner: Ayush). Section 10 of the design doc.
+threshold: 0.5              # frame-level threshold when not tuned on val
+alarm:
+  theta: 0.5                # default alarm operating point when not tuned on val
+  k: 2
+detect_rate_minutes: [2, 5]
+
+# best_threshold_on_val grid (frame-level F1)
+threshold_grid: {start: 0.05, stop: 0.95, step: 0.01}
+
+# (theta, k) sweep on val (section 8.3 alarm rule)
+alarm_sweep:
+  theta: {start: 0.30, stop: 0.90, step: 0.05}
+  k: [1, 2, 3]
+  baseline_theta: 0.5       # FA cap = single-frame baseline's FA/camera-hour at this theta, k=1
+  baseline_k: 1
