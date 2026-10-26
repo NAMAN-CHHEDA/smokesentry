@@ -1,5 +1,5 @@
 # SmokeSentry — Project Context
-_Last updated: 2026-10-26 04:25 PT (Ayush Gawai) — commit 6abc1f7_
+_Last updated: 2026-10-26 04:35 PT (Ayush Gawai) — commit 0497849_
 
 <!--
 How to update (AGENTS.md rule 11): every commit that changes anything outside this file must also
@@ -10,8 +10,8 @@ real short sha. Results are copied from runs/*/metrics_*.json only, never typed 
 
 ## Current state
 - Works: full starter pipeline on fake data (C1→C8, app, detector, Grad-CAM), checked step by step in a fresh clone on 2026-10-26.
-- Running: nothing on real data yet; no real FIgLib, D-Fire or checkpoint exists in the repo or runs/.
-- Blocked: real training has not been launched. Masks are still not public; `encoder/train.py` can now train with `supervision=mil`. `data/splits/figlib_split_v1.csv` is filled (526 sequences). The downloader reads the HPWREN Tar index. D-Fire is not on disk yet.
+- Running: MIL encoder, 10 epochs, batch 4, on the RTX 5080 (`C:\SmokeSentry`). FIgLib index and preprocess are done.
+- Blocked: D-Fire is not on disk. The OneDrive share returns 403 without a Microsoft login, so the detector has not started. Masks are still not public.
 - Design doc in the repo is still v1.0; the decisions below are not in it yet.
 
 ## Deadlines
@@ -25,7 +25,7 @@ real short sha. Results are copied from runs/*/metrics_*.json only, never typed 
 | Person | Task IDs | Branch | Status |
 |---|---|---|---|
 | Naman Chheda | repo setup (12.1), NC-1–NC-3 starter, smoke test + CONTEXT.md | main | starter code merged; NC-4 waits for the mnv3l-v1 feature cache |
-| Ayush Gawai | AG-0, AG-2–AG-7, real-data runs for the status report | `ag/real-data` | split written; Tar downloader, MIL, and resume-on-rerun added; GPU runs not started |
+| Ayush Gawai | AG-0, AG-2–AG-7, real-data runs for the status report | `ag/real-data` | data stage done on the GPU machine; MIL encoder training is in progress |
 | Manav Patel | MP-1–MP-3 | — | starter code on main; MP-3 (real training) not reported yet (Manav: please update) |
 | Mansi Verma | MV-1–MV-3 | — | starter code on main; D-Fire training not reported yet (Mansi: please update) |
 
@@ -65,7 +65,8 @@ Numbers are copied from `runs/*/metrics_*.json` only, never typed from memory.
 ## Change log
 | Date | Author | Commit | What changed |
 |---|---|---|---|
-| 2026-10-26 | Ayush Gawai | pending | Two 2025 sequences store some offsets twice (`+` and `%%2B`). The index keeps the plain filename so frame_id stays unique. Those sequences are test2. |
+| 2026-10-26 | Ayush Gawai | pending | Copied `index/stats.json` into FOR THE REPORT. MIL encoder training is running on the RTX 5080. |
+| 2026-10-26 | Ayush Gawai | 0497849 | Two 2025 sequences store some offsets twice (`+` and `%%2B`). The index keeps the plain filename so frame_id stays unique. Those sequences are test2. |
 | 2026-10-26 | Ayush Gawai | 6abc1f7 | The frame index skips a JPEG PIL cannot open instead of aborting. One such file is `20231110.112257-Border36Fire-om-w-mobo-c/1699646403_+02226.jpg`. |
 | 2026-10-26 | Ayush Gawai | 1a5ad3b | Index accepts `%%2B` as `+` in frame names and skips the 180 offset-less frames in `20200831_FIRE_wc-n-mobo-c`. |
 | 2026-10-26 | Ayush Gawai | eda058a | A download with some fires on disk continues when one tarball fails. `20250123_GilmanFire_tdllns-mobo-c.tgz` was 150 bytes and would not extract. |
@@ -127,7 +128,18 @@ Cells that say "not run" have no file yet. Do not replace them from memory.
 | test2 | 193 |
 | omitted | 26 |
 
-Frame counts, positive share, fires with missing frames, and the two figures: not run (no `index/stats.json` yet).
+**Frames** from `C:\SmokeSentry\data\index\stats.json` (2026-10-26). 524 fires had at least one indexed frame. One train sequence (`20200831_FIRE_wc-n-mobo-c`) had no usable filenames, and one test2 tarball (`20250123_GilmanFire_tdllns-mobo-c`) was 150 bytes, so those two sequences from the table above are absent here.
+
+| split | fires | frames | positive frames | positive share | fires with missing frames |
+|---|---|---|---|---|---|
+| train | 176 | 13777 | 6946 | 0.5041736227045075 | 47 |
+| val | 64 | 5116 | 2576 | 0.5035183737294762 | 10 |
+| test | 57 | 4488 | 2284 | 0.5089126559714795 | 15 |
+| check | 9 | 609 | 309 | 0.5073891625615764 | 3 |
+| test2 | 192 | 15440 | 7846 | 0.508160621761658 | 15 |
+| omitted | 26 | 2017 | 1040 | 0.5156172533465543 | 8 |
+
+Overall: 41447 frames, positive share 0.5066952976089946, 98 fires with at least one missing frame. Figures: `C:\SmokeSentry\data\index\figures\frames_per_split.png` and `C:\SmokeSentry\data\index\figures\missing_frames.png`.
 
 Encoder baseline on val: not run.
 
@@ -139,4 +151,5 @@ Grad-CAM figure paths and pointing game: not run.
 
 **Difficulties hit so far**
 - The Tar index and the label indexes use unquoted `href=` links, so the original folder crawler lists nothing. Label directories return 403 unless the URL ends in `index.html`.
-- Public boxes are 9 CSV files, all from 2016. There are no masks, so the encoder has to be MIL.
+- Public boxes are 9 CSV files, all from 2016. There are no masks, so the encoder has to be MIL. The VOC xml files return 403.
+- D-Fire's OneDrive link returns 403 without a Microsoft login. The detector stage is waiting on the images.
