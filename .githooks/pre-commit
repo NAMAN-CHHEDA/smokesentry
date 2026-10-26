@@ -1,0 +1,86 @@
+#!/bin/sh
+# -*- mode: python -*-
+# AGENTS.md rule 11: every commit that changes anything outside CONTEXT.md must also change
+# CONTEXT.md. Enable once per clone:  git config core.hooksPath .githooks
+#
+# This file is both a POSIX sh script and a Python 3 script (stdlib only). Git runs hooks with sh
+# on Windows, macOS and Linux; the sh part below finds a real Python 3 and re-runs this file with it.
+""":"
+for py in python3 python py; do
+  if command -v "$py" >/dev/null 2>&1 && "$py" -c "import sys; sys.exit(sys.version_info < (3, 8))" >/dev/null 2>&1; then
+    exec "$py" "$0" "$@"
+  fi
+done
+echo "pre-commit: no Python 3 found on PATH; cannot check the CONTEXT.md rule" >&2
+exit 1
+":"""
+
+# Python from here on. Modes:
+#   (no args)            pre-commit hook: check the staged files
+#   --range BASE..HEAD   CI: check every commit in the range (merge commits may bypass the rule
+#                        with "[skip-context]" in their message; normal commits may not)
+import subprocess
+import sys
+from pathlib import Path
+
+CONTEXT = "CONTEXT.md"
+BYPASS = "[skip-context]"
+
+
+def git(*args: str) -> str:
+    return subprocess.run(["git", *args], capture_output=True, text=True, check=True).stdout
+
+
+def violates(files: list[str]) -> bool:
+    """True if something outside CONTEXT.md changed but CONTEXT.md did not."""
+    files = [f for f in files if f]
+    return bool(files) and CONTEXT not in files
+
+
+def check_staged() -> int:
+    git_dir = Path(git("rev-parse", "--git-dir").strip())
+    if (git_dir / "MERGE_HEAD").exists():
+        return 0  # merge commit: CI enforces the [skip-context] marker for merges
+    staged = git("diff", "--cached", "--name-only", "--diff-filter=ACDMRT").splitlines()
+    if violates(staged):
+        others = [f for f in staged if f != CONTEXT]
+        print(f"pre-commit: blocked by AGENTS.md rule 11. You staged {len(others)} file(s) "
+              f"(e.g. {others[0]}) but not {CONTEXT}.\n"
+              f"Add a Change log entry (and update Current state, Who is doing what, Results, "
+              f"Decisions, Known issues, Next steps where they changed), then: git add {CONTEXT}",
+              file=sys.stderr)
+        return 1
+    return 0
+
+
+def check_range(rev_range: str) -> int:
+    bad = []
+    for sha in git("rev-list", "--reverse", rev_range).split():
+        parents = git("rev-list", "--parents", "-n", "1", sha).split()[1:]
+        message = git("log", "-1", "--format=%B", sha)
+        if len(parents) > 1:
+            if BYPASS in message:
+                continue
+            files = git("diff", "--name-only", parents[0], sha).splitlines()
+        else:
+            files = git("diff-tree", "--no-commit-id", "--name-only", "-r", "--root",
+                        sha).splitlines()
+        if violates(files):
+            bad.append(f"{sha[:7]} {message.splitlines()[0] if message else ''}")
+    if bad:
+        print(f"Rule 11: these commits changed files without updating {CONTEXT}:", file=sys.stderr)
+        print("\n".join(f"  {b}" for b in bad), file=sys.stderr)
+        print(f"('{BYPASS}' in the message is accepted for merge commits only.)", file=sys.stderr)
+        return 1
+    print(f"Rule 11 OK for {rev_range}")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        if len(sys.argv) == 3 and sys.argv[1] == "--range":
+            sys.exit(check_range(sys.argv[2]))
+        sys.exit(check_staged())
+    except subprocess.CalledProcessError as e:
+        print(f"rule-11 check: '{' '.join(e.cmd)}' failed: {e.stderr.strip()}", file=sys.stderr)
+        sys.exit(2)

@@ -29,6 +29,10 @@ The full design is docs/SYSTEM_DESIGN.html. Read the sections named in your task
    runs/{run_id}/metrics_{split}.json produced by smokesentry.eval.run_eval.
 9. Never tune anything on the test split. Use val.
 10. Ask before adding a dependency that is not in requirements.txt.
+11. Every commit that changes anything outside CONTEXT.md must also update CONTEXT.md in the
+    same commit: add a Change log entry, and update Current state, Who is doing what,
+    Results, Decisions, Known issues and Next steps where they changed. Read CONTEXT.md
+    before starting any task.
 
 ## Code style
 - Python 3.11, type hints on public functions, short docstrings that state tensor shapes.
