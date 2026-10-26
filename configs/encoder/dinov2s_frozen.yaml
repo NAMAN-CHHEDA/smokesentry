@@ -1,0 +1,27 @@
+# DINOv2 ViT-S/14, frozen backbone + MLP tile head (owner: Manav). Design doc section 8.2.
+# Tip from the doc: the backbone never changes, so caching its features first is much faster.
+name: dinov2s-frozen
+pretrained: true
+seed: 0
+epochs: 15
+warmup_epochs: 1
+batch_frames: 8
+lr_backbone: null           # frozen: only the head trains
+lr_head: 1.0e-3
+weight_decay: 1.0e-4
+pos_weight_tile: 40
+patience: 4
+amp: true
+num_workers: 2
+augment:
+  hflip_p: 0.5
+  color_jitter: [0.2, 0.2, 0.2, 0.02]
+  blur_kernel: 3
+  blur_p: 0.2
+threshold_grid: {start: 0.05, stop: 0.95, step: 0.01}
+smoke_test:
+  epochs: 1
+  max_batches: 2
+  batch_frames: 1
+  max_val_frames: 4
+  num_workers: 0
