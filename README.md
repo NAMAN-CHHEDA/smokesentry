@@ -8,6 +8,9 @@ liquid network) reads the last T frames together with the real time gaps. A cros
 transformer then turns them into p(smoke), and an alarm rule decides when to alert. A YOLO11s
 detector and Grad-CAM feed the replay app only; they never decide the alarm.
 
+**Read [CONTEXT.md](CONTEXT.md) first.** It is the team's shared memory: current state, who is
+doing what, results, decisions and next steps. Every commit updates it (AGENTS.md rule 11).
+
 **The design is the source of truth: [docs/SYSTEM_DESIGN.html](docs/SYSTEM_DESIGN.html).**
 Read sections 1–3 and 7, then your own component in section 8. Rules for AI agents are in
 [AGENTS.md](AGENTS.md). Data assumptions and open questions are in
@@ -25,10 +28,23 @@ python -m venv .venv
 # Windows: .venv\Scripts\activate          Mac/Linux: source .venv/bin/activate
 pip install -r requirements.txt
 pip install -e .
+git config core.hooksPath .githooks        # enables the CONTEXT.md commit check (rule 11)
 copy .env.example .env                     # Mac/Linux: cp .env.example .env
-# edit .env: SMOKESENTRY_DATA=<a folder outside the repo, e.g. ../smokesentry_data>
-python scripts/make_fake_data.py           # writes $SMOKESENTRY_DATA/fake
+# edit .env: SMOKESENTRY_DATA=<ABSOLUTE path to a folder outside the repo>
+python scripts/make_fake_data.py           # writes <SMOKESENTRY_DATA>/fake
 pytest -q                                  # must pass before you write code
+```
+
+If PowerShell refuses to run `activate` ("running scripts is disabled"), run
+`Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once, or call `.venv\Scripts\python.exe`
+directly. Use an absolute path in `.env`: a relative one resolves against whatever folder you run
+a command from.
+
+To check everything end to end on a fresh, temporary fake data root (about 5–10 minutes on CPU;
+it never touches your data folder or `runs/`):
+
+```bash
+python scripts/smoke_test.py               # exits non-zero on any failure; see docs/SMOKE_TEST.md
 ```
 
 On Colab use [scripts/colab_setup.ipynb](scripts/colab_setup.ipynb). On SJSU HPC start from
@@ -36,23 +52,29 @@ On Colab use [scripts/colab_setup.ipynb](scripts/colab_setup.ipynb). On SJSU HPC
 
 ## Fake-data quickstart (CPU, a few minutes)
 
-Every CLI takes `--data-root` (default `$SMOKESENTRY_DATA`). Point it at the fake folder:
+Every CLI takes `--data-root` (default: `SMOKESENTRY_DATA` from `.env`). Point it at the fake
+folder. `SMOKESENTRY_DATA` lives in `.env`, not in your shell, so ask the package for the path:
 
 ```bash
 python scripts/make_fake_data.py
-# Windows PowerShell: $FAKE="$env:SMOKESENTRY_DATA/fake"     bash: FAKE=$SMOKESENTRY_DATA/fake
+# PowerShell: $FAKE = python -c "from smokesentry.paths import fake_root; print(fake_root())"
+# bash/zsh:   FAKE="$(python -c 'from smokesentry.paths import fake_root; print(fake_root())')"
+# (keep the quotes around "$FAKE" in bash: the path may contain spaces)
 
 # temporal head on cached fake features -> runs/temporal-cfc-fake-mnv3l-T4-s0-<date>/
-python -m smokesentry.temporal.train --data-root $FAKE encoder_id=fake-mnv3l temporal=cfc T=4 --smoke-test
-python -m smokesentry.temporal.predict --data-root $FAKE --run runs/<run_id> --split test
-python -m smokesentry.eval.run_eval    --data-root $FAKE --run runs/<run_id> --split test
+python -m smokesentry.temporal.train --data-root "$FAKE" encoder_id=fake-mnv3l temporal=cfc T=4 --smoke-test
+python -m smokesentry.temporal.predict --data-root "$FAKE" --run runs/<run_id> --split test
+python -m smokesentry.eval.run_eval    --data-root "$FAKE" --run runs/<run_id> --split test
+
+# ablations need run_tag=..., or they overwrite the main run with the same temporal/T/seed
+python -m smokesentry.temporal.train --data-root "$FAKE" encoder_id=fake-mnv3l temporal=cfc T=4 cfc_timespans=false run_tag=nots --smoke-test
 
 # encoder (random init, no download) and detector smoke tests
-python -m smokesentry.encoder.train --data-root $FAKE --smoke-test pretrained=false
-python -m smokesentry.detector.train --config dfire --data-root $FAKE --smoke-test
+python -m smokesentry.encoder.train --data-root "$FAKE" --smoke-test pretrained=false
+python -m smokesentry.detector.train --config dfire --data-root "$FAKE" --smoke-test
 
 # replay app on the fake data and the fake single-frame baseline
-python -m smokesentry.app.server --data-root $FAKE --runs-root $FAKE/runs   # http://127.0.0.1:8000
+python -m smokesentry.app.server --data-root "$FAKE" --runs-root "$FAKE/runs"   # http://127.0.0.1:8000
 ```
 
 Report tables (mean ± std over seeds): `python -m smokesentry.eval.report_tables --split test`.
@@ -89,9 +111,11 @@ smokesentry/
   app/       Ayush   FastAPI replay server (C9) + static page
 configs/     data, eval, encoder/, temporal/, detector/ (hyperparameters live only here)
 data/splits/ figlib_split_v1.csv (the only data file in git)
-scripts/     make_fake_data.py, colab_setup.ipynb, hpc/*.sbatch
+scripts/     make_fake_data.py, smoke_test.py, colab_setup.ipynb, hpc/*.sbatch
 tests/       pytest suite; runs on CPU on fake data
-docs/        SYSTEM_DESIGN.html, data_notes.md
+docs/        SYSTEM_DESIGN.html, data_notes.md, SMOKE_TEST.md
+.githooks/   pre-commit: blocks commits that skip CONTEXT.md (rule 11); also run by CI
+CONTEXT.md   shared team memory; read first, update in every commit
 ```
 
 ## Who owns what

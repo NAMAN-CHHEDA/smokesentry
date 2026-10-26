@@ -1,5 +1,5 @@
 # SmokeSentry — Project Context
-_Last updated: 2026-10-26 02:55 PT (Naman Chheda) — commit 99b89c0_
+_Last updated: 2026-10-26 03:00 PT (Naman Chheda) — commit 8e88933_
 
 <!--
 How to update (AGENTS.md rule 11): every commit that changes anything outside this file must also
@@ -60,7 +60,8 @@ Numbers are copied from `runs/*/metrics_*.json` only, never typed from memory.
 ## Change log
 | Date | Author | Commit | What changed |
 |---|---|---|---|
-| 2026-10-26 | Naman Chheda | pending | Fix: temporal run_id gains optional run_tag (before the seed) so E3/E4 ablations no longer overwrite the main run; warns when a run folder is reused. |
+| 2026-10-26 | Naman Chheda | pending | README: fixed the fake-data FAKE variable (SMOKESENTRY_DATA is in .env, not the shell), absolute .env path, quoting, PowerShell activation note; added hook setup, CONTEXT.md, run_tag example. pytest -q now shows the pass count. |
+| 2026-10-26 | Naman Chheda | 8e88933 | Fix: temporal run_id gains optional run_tag (before the seed) so E3/E4 ablations no longer overwrite the main run; warns when a run folder is reused. |
 | 2026-10-26 | Naman Chheda | 99b89c0 | CONTEXT.md and AGENTS.md rule 11 with pre-commit hook + CI enforcement. |
 | 2026-10-26 | Naman Chheda | 8ac7071 | AGENTS.md/CLAUDE.md/Cursor rule, CODEOWNERS (placeholders), CI, PR template, Colab notebook, HPC sbatch template, README. |
 | 2026-10-26 | Naman Chheda | 9e4efb0 | FastAPI replay server (C9) with WebSocket replay and a plain HTML/JS viewer. |
