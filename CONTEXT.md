@@ -1,5 +1,5 @@
 # SmokeSentry — Project Context
-_Last updated: 2026-10-26 04:15 PT (Ayush Gawai) — commit eda058a_
+_Last updated: 2026-10-26 04:20 PT (Ayush Gawai) — commit 1a5ad3b_
 
 <!--
 How to update (AGENTS.md rule 11): every commit that changes anything outside this file must also
@@ -54,6 +54,7 @@ Numbers are copied from `runs/*/metrics_*.json` only, never typed from memory.
 - The HPWREN Tar index and the label indexes use unquoted `href=` links. Requesting the label directory without `index.html` returns 403. The VOC xml files themselves also return 403; the CSV boxes are the public labels, and the downloader stops the VOC walk after the first unreadable fire instead of retrying.
 - `20250123_GilmanFire_tdllns-mobo-c.tgz` came back as 150 bytes and did not extract. The other 525 fires are on disk. One bad tarball no longer aborts the run.
 - `20200831_FIRE_wc-n-mobo-c` (train) names frames `epoch.jpg` with no offset, so those 180 frames are left out of the index. Two 2025 sequences encode `+` as `%%2B`; those offsets are decoded.
+- At least one extracted JPEG is not a readable image (`20231110.112257-Border36Fire-om-w-mobo-c/1699646403_+02226.jpg`). The index skips those.
 - Doc v1.0 code issues fixed in our code, to fold into v1.1: `windows.py` ignored `dt_clip` and gave dt = 0 to the first real frame after padding; the CfC timespans shape; the detector data YAML needs a machine-specific path (we render a template into `$SMOKESENTRY_DATA/yolo/`); run-id examples disagree (`mnv3l-v1` vs `mnv3l`).
 - `.github/CODEOWNERS` still has placeholders (@ayush-gh, ...).
 - `httpx` (needed by the app tests) is only installed transitively via ultralytics; Ultralytics downloads `Arial.ttf` on first training even with plots off.
@@ -63,7 +64,8 @@ Numbers are copied from `runs/*/metrics_*.json` only, never typed from memory.
 ## Change log
 | Date | Author | Commit | What changed |
 |---|---|---|---|
-| 2026-10-26 | Ayush Gawai | pending | Index accepts `%%2B` as `+` in frame names and skips the 180 offset-less frames in `20200831_FIRE_wc-n-mobo-c`. |
+| 2026-10-26 | Ayush Gawai | pending | The frame index skips a JPEG PIL cannot open instead of aborting. One such file is `20231110.112257-Border36Fire-om-w-mobo-c/1699646403_+02226.jpg`. |
+| 2026-10-26 | Ayush Gawai | 1a5ad3b | Index accepts `%%2B` as `+` in frame names and skips the 180 offset-less frames in `20200831_FIRE_wc-n-mobo-c`. |
 | 2026-10-26 | Ayush Gawai | eda058a | A download with some fires on disk continues when one tarball fails. `20250123_GilmanFire_tdllns-mobo-c.tgz` was 150 bytes and would not extract. |
 | 2026-10-26 | Ayush Gawai | 2f86716 | Downloader does not retry HTTP 403. VOC xmls are not public; CSV boxes are kept and the VOC walk stops after the first unreadable fire. |
 | 2026-10-26 | Naman Chheda | 97657c9 | docs/SMOKE_TEST.md: clean-clone results (all steps a-j pass from a fresh GitHub clone; step k skipped), the bugs fixed, and what is not tested. |

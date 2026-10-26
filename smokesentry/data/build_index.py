@@ -14,7 +14,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from PIL import Image
+from PIL import Image, UnidentifiedImageError
 
 from smokesentry import paths
 from smokesentry.contracts import validate_frame_index
@@ -99,15 +99,19 @@ def build_index(raw_dir: Path, split_csv: Path) -> pd.DataFrame:
             except ValueError:
                 skipped += 1
                 continue
-            with Image.open(jpg) as im:
-                w, h = im.size
+            try:
+                with Image.open(jpg) as im:
+                    w, h = im.size
+            except (UnidentifiedImageError, OSError):
+                skipped += 1
+                continue
             rec.update(
                 raw_path=jpg.relative_to(root).as_posix(), orig_h=h, orig_w=w,
                 has_mask=False, has_box=(rec["fire_id"], rec["offset_s"]) in boxed,
             )
             rows.append(rec)
     if skipped:
-        warnings.warn(f"skipped {skipped} frames with unexpected filenames", stacklevel=2)
+        warnings.warn(f"skipped {skipped} unreadable or oddly named frames", stacklevel=2)
     if not rows:
         raise FileNotFoundError(f"no FIgLib frames found under {raw_dir}")
     df = pd.DataFrame(rows)

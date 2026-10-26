@@ -31,6 +31,19 @@ def test_parse_frame_doc_example():
     assert encoded["offset_s"] == 2400 and encoded["epoch_s"] == 1754081774
 
 
+def test_build_index_skips_unreadable_jpeg(tmp_path):
+    fire = tmp_path / "raw" / "figlib" / "20160604_FIRE_rm-n-mobo-c"
+    fire.mkdir(parents=True)
+    img = np.zeros((48, 64, 3), np.uint8)
+    cv2.imwrite(str(fire / "1465063980_+00000.jpg"), img)
+    (fire / "1465064040_+00060.jpg").write_bytes(b"not a jpeg")
+    split_csv = tmp_path / "split.csv"
+    split_csv.write_text("fire_id,split\n20160604_FIRE_rm-n-mobo-c,train\n", encoding="utf-8")
+    with pytest.warns(UserWarning, match="skipped 1"):
+        df = build_index(tmp_path / "raw" / "figlib", split_csv)
+    assert list(df["offset_s"]) == [0]
+
+
 def test_build_index_on_tiny_raw_tree(tmp_path):
     fire = tmp_path / "raw" / "figlib" / "20160604_FIRE_rm-n-mobo-c"
     fire.mkdir(parents=True)
