@@ -1,0 +1,21 @@
+torch>=2.3
+torchvision>=0.18
+timm>=1.0
+ultralytics>=8.3          # YOLO11 (AGPL-3.0; fine for coursework)
+ncps>=1.0                 # CfC: from ncps.torch import CfC
+grad-cam>=1.5             # import pytorch_grad_cam
+numpy
+pandas
+pyarrow
+opencv-python-headless
+pillow
+scikit-learn
+omegaconf
+tqdm
+matplotlib
+requests
+fastapi
+uvicorn[standard]
+pydantic>=2
+pytest
+ruff
