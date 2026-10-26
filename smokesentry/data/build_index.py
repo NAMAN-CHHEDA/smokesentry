@@ -23,9 +23,17 @@ from smokesentry.data.boxes import boxed_frames
 FNAME_RE = re.compile(r"^(?P<epoch>\d+)_(?P<offset>[+-]?\d+)\.jpg$")
 
 
+def normalize_figlib_name(name: str) -> str:
+    """Turn URL-encoded plus and minus signs back into + and -."""
+    for token, sign in (("%%2B", "+"), ("%%2b", "+"), ("%2B", "+"), ("%2b", "+"),
+                        ("%%2D", "-"), ("%%2d", "-"), ("%2D", "-"), ("%2d", "-")):
+        name = name.replace(token, sign)
+    return name
+
+
 def parse_frame(path: Path) -> dict:
     """Parse {fire_id}/{epoch_s}_{offset_s}.jpg (section 4.2 reference parser)."""
-    m = FNAME_RE.match(path.name)
+    m = FNAME_RE.match(normalize_figlib_name(path.name))
     if m is None:
         raise ValueError(f"Unexpected FIgLib filename: {path.name}")
     fire_id = path.parent.name
@@ -83,9 +91,14 @@ def build_index(raw_dir: Path, split_csv: Path) -> pd.DataFrame:
     split_of = read_split_csv(Path(split_csv))
     boxed = boxed_frames(root)
     rows = []
+    skipped = 0
     for fire_dir in sorted(p for p in raw_dir.iterdir() if p.is_dir()):
         for jpg in sorted(fire_dir.glob("*.jpg")):
-            rec = parse_frame(jpg)
+            try:
+                rec = parse_frame(jpg)
+            except ValueError:
+                skipped += 1
+                continue
             with Image.open(jpg) as im:
                 w, h = im.size
             rec.update(
@@ -93,6 +106,8 @@ def build_index(raw_dir: Path, split_csv: Path) -> pd.DataFrame:
                 has_mask=False, has_box=(rec["fire_id"], rec["offset_s"]) in boxed,
             )
             rows.append(rec)
+    if skipped:
+        warnings.warn(f"skipped {skipped} frames with unexpected filenames", stacklevel=2)
     if not rows:
         raise FileNotFoundError(f"no FIgLib frames found under {raw_dir}")
     df = pd.DataFrame(rows)

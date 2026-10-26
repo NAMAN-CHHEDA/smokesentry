@@ -27,6 +27,8 @@ def test_parse_frame_doc_example():
         "offset_s"] == 60
     with pytest.raises(ValueError, match="Unexpected FIgLib filename"):
         parse_frame(Path("x/clip.mp4"))
+    encoded = parse_frame(Path("20250801_BernardoFire_bl-n-mobo-c/1754081774_%%2B02400.jpg"))
+    assert encoded["offset_s"] == 2400 and encoded["epoch_s"] == 1754081774
 
 
 def test_build_index_on_tiny_raw_tree(tmp_path):
