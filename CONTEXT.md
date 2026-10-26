@@ -1,5 +1,5 @@
 # SmokeSentry — Project Context
-_Last updated: 2026-10-26 03:05 PT (Naman Chheda) — commit 6270921_
+_Last updated: 2026-10-26 03:40 PT (Naman Chheda) — commit 710db97_
 
 <!--
 How to update (AGENTS.md rule 11): every commit that changes anything outside this file must also
@@ -9,7 +9,7 @@ real short sha. Results are copied from runs/*/metrics_*.json only, never typed 
 -->
 
 ## Current state
-- Works: full starter pipeline on fake data (C1→C8, app, detector, Grad-CAM), checked step by step in a fresh clone on 2026-10-26.
+- Works: full starter pipeline on fake data (C1→C8, app, detector, Grad-CAM); `python scripts/smoke_test.py` passes all steps in a fresh GitHub clone (docs/SMOKE_TEST.md, 2026-10-26); CI green on main.
 - Running: nothing on real data yet; no real FIgLib, D-Fire or checkpoint exists in the repo or runs/.
 - Blocked: real tile labels (masks not public → MIL decision below, not yet implemented in `encoder/train.py`), split file is header-only, FIgLib downloader does not read the HPWREN Tar index.
 - Design doc in the repo is still v1.0; the decisions below are not in it yet.
@@ -55,12 +55,14 @@ Numbers are copied from `runs/*/metrics_*.json` only, never typed from memory.
 - `.github/CODEOWNERS` still has placeholders (@ayush-gh, ...).
 - `httpx` (needed by the app tests) is only installed transitively via ultralytics; Ultralytics downloads `Arial.ttf` on first training even with plots off.
 - `run_eval` checks C5 coverage against the C1 of `--data-root`; pass `--data-root` for fake runs.
-- CI (tests + rule-11 job) has not run on GitHub yet; check the Actions tab after the next push.
+- CI warns that `actions/checkout@v4` and `actions/setup-python@v5` target the deprecated Node.js 20; bump them when newer majors are available. CI does not run `scripts/smoke_test.py` (tests only).
+- Smoke test does not cover: real FIgLib/D-Fire data, pretrained weights, GPU, the app page in a browser (docs/SMOKE_TEST.md "Not tested").
 
 ## Change log
 | Date | Author | Commit | What changed |
 |---|---|---|---|
-| 2026-10-26 | Naman Chheda | pending | Added scripts/smoke_test.py: steps a-j (ruff, pytest, fake data, encoder, temporal grid, ablations, alarm sweep, detector, Grad-CAM, app, determinism) on a temp fake root; exits non-zero on failure. |
+| 2026-10-26 | Naman Chheda | pending | docs/SMOKE_TEST.md: clean-clone results (all steps a-j pass from a fresh GitHub clone; step k skipped), the bugs fixed, and what is not tested. |
+| 2026-10-26 | Naman Chheda | 710db97 | Added scripts/smoke_test.py: steps a-j (ruff, pytest, fake data, encoder, temporal grid, ablations, alarm sweep, detector, Grad-CAM, app, determinism) on a temp fake root; exits non-zero on failure. |
 | 2026-10-26 | Naman Chheda | 6270921 | README: fixed the fake-data FAKE variable (SMOKESENTRY_DATA is in .env, not the shell), absolute .env path, quoting, PowerShell activation note; added hook setup, CONTEXT.md, run_tag example. pytest -q now shows the pass count. |
 | 2026-10-26 | Naman Chheda | 8e88933 | Fix: temporal run_id gains optional run_tag (before the seed) so E3/E4 ablations no longer overwrite the main run; warns when a run folder is reused. |
 | 2026-10-26 | Naman Chheda | 99b89c0 | CONTEXT.md and AGENTS.md rule 11 with pre-commit hook + CI enforcement. |
