@@ -129,7 +129,14 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--data-root", type=Path, default=None)
     ap.add_argument("--no-annotations", action="store_true",
                     help="D-0 fallback 3: write C3 with negatives 0 and every positive -1")
+    ap.add_argument("--force", action="store_true", help="rewrite C3 even if it is newer than C1")
     args = ap.parse_args(argv)
+    c3_path = paths.tile_labels_path(args.data_root)
+    c1_path = paths.frame_index_path(args.data_root)
+    if (c3_path.is_file() and c1_path.is_file() and not args.force
+            and c3_path.stat().st_mtime >= c1_path.stat().st_mtime):
+        print(f"tile labels already current: {c3_path}")
+        return
     frames = load_frame_index(args.data_root)
     annotations = {} if args.no_annotations else load_figlib_annotations(args.data_root)
     c3 = build_tile_labels(frames, annotations)

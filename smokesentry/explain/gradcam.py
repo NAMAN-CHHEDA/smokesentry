@@ -8,19 +8,29 @@ python -m smokesentry.explain.gradcam --encoder-run runs/<encoder-run> --split c
 from __future__ import annotations
 
 import argparse
+import json
 from pathlib import Path
 
+import cv2
 import numpy as np
+import pandas as pd
 import torch
 import torch.nn as nn
 from pytorch_grad_cam import GradCAM, GradCAMPlusPlus
 from pytorch_grad_cam.utils.model_targets import ClassifierOutputTarget
 
 from smokesentry import paths
+from smokesentry.data.boxes import boxes_for_frame, load_boxes
 from smokesentry.data.build_index import load_frame_index
 from smokesentry.data.datasets import load_frame, normalize_tiles
 from smokesentry.data.tiling import TILE, frame_to_tiles
 from smokesentry.encoder.models import DinoV2Tile
+from smokesentry.explain.pointing import (
+    pointing_hit,
+    random_baseline,
+    summarize_pointing,
+    write_pointing_csv,
+)
 from smokesentry.explain.stitch import stitch, write_heatmap
 from smokesentry.utils import today_yyyymmdd
 
@@ -54,6 +64,7 @@ def target_layer_and_transform(clf: nn.Module):
 
 def tile_cams(clf: nn.Module, tiles: torch.Tensor, method: str = "gradcam") -> np.ndarray:
     """tiles: [N, 3, 224, 224] normalized (N = 45 for a frame). Returns [N, 224, 224] in [0, 1]."""
+    tiles = tiles.to(next(clf.parameters()).device)
     cls = GradCAM if method == "gradcam" else GradCAMPlusPlus
     layer, reshape = target_layer_and_transform(clf)
     with cls(model=LogitOnly(clf).eval(), target_layers=[layer],
@@ -63,7 +74,7 @@ def tile_cams(clf: nn.Module, tiles: torch.Tensor, method: str = "gradcam") -> n
 
 def frame_heatmap(clf: nn.Module, frame: torch.Tensor, method: str = "gradcam") -> np.ndarray:
     """Processed frame [3, 1040, 1856] in [0, 1] -> C7 heatmap uint8 [1040, 1856]."""
-    tiles = normalize_tiles(frame_to_tiles(frame))
+    tiles = normalize_tiles(frame_to_tiles(frame)).to(next(clf.parameters()).device)
     with torch.no_grad():
         probs = torch.sigmoid(clf.eval()(tiles)[1]).cpu().numpy()
     return stitch(tile_cams(clf, tiles, method), probs)
@@ -81,24 +92,57 @@ def main(argv: list[str] | None = None) -> None:
                     choices=["gradcam", "gradcampp"])
     ap.add_argument("--xai-run-id", default=None)
     ap.add_argument("--positives-only", action="store_true")
+    ap.add_argument("--limit", type=int, default=None, help="cap frames after sorting (smoke runs)")
     ap.add_argument("--data-root", type=Path, default=None)
     ap.add_argument("--runs-root", type=Path, default=None)
     args = ap.parse_args(argv)
-    clf, cfg = load_encoder_run(args.encoder_run)
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    clf, cfg = load_encoder_run(args.encoder_run, device)
     frames = load_frame_index(args.data_root, args.split)
     if args.fires:
         frames = frames[frames["fire_id"].isin(args.fires)]
     if args.positives_only:
         frames = frames[frames["label"] == 1]
+    frames = frames.sort_values(["fire_id", "offset_s"])
+    boxes = load_boxes(args.data_root)
+    if not boxes.empty:
+        keys = set(zip(boxes["fire_id"], boxes["offset_s"].astype(int), strict=True))
+        keep = [(f, int(o)) in keys for f, o in zip(frames["fire_id"], frames["offset_s"],
+                                                    strict=True)]
+        frames = frames.loc[np.asarray(keep, dtype=bool)]
+    if args.limit is not None:
+        frames = frames.iloc[: args.limit]
+    print(f"{len(frames)} frames, {frames['fire_id'].nunique() if len(frames) else 0} fires")
     for method in args.methods:
         run_id = args.xai_run_id or f"xai-{method}-{cfg.name}-s{cfg.seed}-{today_yyyymmdd()}"
         run = paths.run_dir(run_id, args.runs_root)
+        rows, baselines = [], []
         for row in frames.itertuples(index=False):
-            heat = frame_heatmap(clf, load_frame(paths.resolve(row.proc_path, args.data_root)),
-                                 method)
-            write_heatmap(heat, run, row.fire_id, int(row.offset_s))
-        print(f"{method}: wrote {len(frames)} heatmaps to {run / 'heatmaps'}")
-    # TODO(MV-8): pointing.csv needs check-set boxes, which are blocked on task D-0.
+            heat_path = paths.heatmap_path(run, row.fire_id, int(row.offset_s))
+            if heat_path.is_file():
+                heat = cv2.imread(str(heat_path), cv2.IMREAD_GRAYSCALE)
+            else:
+                heat = frame_heatmap(
+                    clf, load_frame(paths.resolve(row.proc_path, args.data_root)), method)
+                write_heatmap(heat, run, row.fire_id, int(row.offset_s))
+            if boxes.empty or heat is None:
+                continue
+            proc = boxes_for_frame(boxes, row.fire_id, int(row.offset_s), int(row.orig_h),
+                                   int(row.orig_w))
+            if proc:
+                rows.append({"fire_id": row.fire_id, "offset_s": int(row.offset_s),
+                             "method": method, "hit": bool(pointing_hit(heat, proc))})
+                baselines.append(random_baseline(proc))
+        print(f"{method}: heatmaps in {run / 'heatmaps'}")
+        if rows:
+            write_pointing_csv(rows, run)
+            summary = summarize_pointing(pd.DataFrame(rows)).iloc[0]
+            payload = {"method": method, "hit_rate": float(summary["hit_rate"]),
+                       "n": int(summary["n"]),
+                       "random_baseline": float(np.mean(baselines)) if baselines else None}
+            (run / "pointing_summary.json").write_text(json.dumps(payload, indent=2),
+                                                       encoding="utf-8")
+            print(json.dumps(payload))
 
 
 if __name__ == "__main__":

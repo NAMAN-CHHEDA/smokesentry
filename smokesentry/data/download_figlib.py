@@ -1,15 +1,23 @@
 """Resumable FIgLib downloader (task AG-2). JPEGs only, at most 4 parallel requests.
 
 python -m smokesentry.data.download_figlib [--data-root DIR] [--fires F1 F2 ...] [--dry-run]
+    [--source tar|crawl]
 
-HPWREN is a research network: keep concurrency low, cache everything, and never re-download a
-file that already exists with a matching size. Credit "http://hpwren.ucsd.edu/" when publishing.
+Default source is ``tar`` (configs/data.yaml): one .tgz per fire from the HPWREN Tar index,
+plus the HPWREN-BB CSV and VOC label files. A fire directory with a ``.extracted`` stamp is
+not downloaded again. The tarball is deleted after its JPEGs are on disk.
+
+``crawl`` keeps the older per-folder HTML listing. HPWREN is a research network: keep
+concurrency low, cache everything, and never re-download a file that already exists with a
+matching size. Credit "http://hpwren.ucsd.edu/" when publishing.
 """
 
 from __future__ import annotations
 
 import argparse
 import re
+import shutil
+import tarfile
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
@@ -90,29 +98,173 @@ def download_one(session: requests.Session, job: Job, cfg) -> str:
     return "done"
 
 
-def download(root: str | Path | None = None, fires: list[str] | None = None,
-             dry_run: bool = False) -> dict[str, int]:
-    """Download FIgLib JPEGs into <root>/raw/figlib/{fire_id}/. Returns counts."""
-    cfg = OmegaConf.load(paths.configs_dir() / "data.yaml").download
-    out_dir = paths.raw_figlib_dir(root)
+def _new_session() -> requests.Session:
     session = requests.Session()
     session.headers["User-Agent"] = "SmokeSentry-DATA255 (coursework; low concurrency)"
-    jobs = plan_jobs(session, out_dir, cfg, fires)
+    return session
+
+
+def list_tar_fires(session: requests.Session, cfg) -> list[tuple[str, str]]:
+    """(fire_id, tarball url) from the Tar index. hrefs may be quoted or not."""
+    page = get_with_retries(session, cfg.tar_index_url, cfg.retries, cfg.backoff_s, cfg.timeout_s)
+    found = []
+    for href in re.findall(r"href=[\"']?([^\"'>\s]+)", page.text, flags=re.IGNORECASE):
+        name = href.split("/")[-1]
+        if name.lower().endswith(".tgz") and name[:8].isdigit():
+            found.append((name[:-4], urljoin(cfg.tar_index_url, href)))
+    if not found:
+        raise RuntimeError(f"no tarballs listed at {cfg.tar_index_url}")
+    return sorted(set(found))
+
+
+def extract_jpegs(tgz: Path, fire_dir: Path) -> int:
+    """Write JPEGs from a tarball into fire_dir. Names already on disk are skipped."""
+    fire_dir.mkdir(parents=True, exist_ok=True)
+    written = 0
+    with tarfile.open(tgz, "r:gz") as tar:
+        for member in tar:
+            if not member.isfile() or not member.name.lower().endswith(".jpg"):
+                continue
+            dest = fire_dir / Path(member.name).name
+            if dest.is_file() and dest.stat().st_size > 0:
+                continue
+            src = tar.extractfile(member)
+            if src is None:
+                continue
+            part = dest.with_suffix(dest.suffix + ".part")
+            with part.open("wb") as handle:
+                shutil.copyfileobj(src, handle)
+            part.replace(dest)
+            written += 1
+    return written
+
+
+def fetch_fire(url: str, tgz: Path, fire_dir: Path, cfg) -> str:
+    """Download one tarball if needed, extract JPEGs, stamp the folder, delete the tarball."""
+    if (fire_dir / ".extracted").is_file() and any(fire_dir.glob("*.jpg")):
+        return "skipped"
+    session = _new_session()
+    result = download_one(session, Job(url, tgz), cfg)
+    if result.startswith("error"):
+        return result
+    try:
+        extract_jpegs(tgz, fire_dir)
+    except (tarfile.TarError, OSError) as exc:
+        return f"error: {fire_dir.name}: {exc}"
+    if not any(fire_dir.glob("*.jpg")):
+        return f"error: no jpegs in {tgz.name}"
+    (fire_dir / ".extracted").write_text("ok\n", encoding="utf-8")
+    tgz.unlink(missing_ok=True)
+    return "skipped" if result == "skipped" else "done"
+
+
+def _download_hrefs(session: requests.Session, page_url: str, dest: Path, cfg,
+                    suffixes: tuple[str, ...]) -> dict[str, int]:
+    """Download files linked from one HTML page whose names end with one of suffixes."""
+    dest.mkdir(parents=True, exist_ok=True)
+    page = get_with_retries(session, page_url, cfg.retries, cfg.backoff_s, cfg.timeout_s)
+    counts = {"done": 0, "skipped": 0, "error": 0}
+    hrefs = re.findall(r"href=[\"']?([^\"'>\s]+)", page.text, flags=re.IGNORECASE)
+    jobs = []
+    for href in hrefs:
+        name = href.split("/")[-1]
+        if name.lower().endswith(suffixes):
+            jobs.append(Job(urljoin(page_url, href), dest / name))
+    for job in jobs:
+        try:
+            result = download_one(session, job, cfg)
+        except (requests.RequestException, OSError) as exc:
+            result = f"error: {exc}"
+        counts[result if result in counts else "error"] += 1
+        if str(result).startswith("error"):
+            print(result)
+    return counts
+
+
+def download_labels(root: Path, cfg) -> None:
+    """CSV files, then each fire's VOC xmls. Existing files with the right size are skipped."""
+    session = _new_session()
+    csv_dir = root / "raw" / "figlib_labels" / "csv"
+    print("labels csv", _download_hrefs(session, cfg.labels_csv_index, csv_dir, cfg, (".csv",)))
+    voc_root = root / "raw" / "figlib_labels" / "voc"
+    page = get_with_retries(session, cfg.labels_voc_index, cfg.retries, cfg.backoff_s,
+                            cfg.timeout_s)
+    folders = re.findall(r"href=[\"']?([^\"'>\s]+/index\.html)", page.text, flags=re.IGNORECASE)
+    if not folders:
+        folders = [h for h in re.findall(r"href=[\"']?([^\"'>\s]+)", page.text, flags=re.I)
+                   if h.endswith("/")]
+    total = {"done": 0, "skipped": 0, "error": 0}
+    for href in folders:
+        fire = href.split("/")[0]
+        counts = _download_hrefs(session, urljoin(cfg.labels_voc_index, href), voc_root / fire,
+                                 cfg, (".xml",))
+        for key in total:
+            total[key] += counts[key]
+    print("labels voc", total)
+
+
+def download_tars(root: Path, cfg, fires: list[str] | None, dry_run: bool) -> dict[str, int]:
+    """One tarball per fire into <root>/raw/figlib/{fire_id}/."""
+    session = _new_session()
+    listed = list_tar_fires(session, cfg)
+    if fires:
+        wanted = set(fires)
+        listed = [item for item in listed if item[0] in wanted]
+    print(f"{len(listed)} tarballs listed")
+    counts = {"done": 0, "skipped": 0, "error": 0}
+    if dry_run:
+        return counts
+    tgz_dir = root / "raw" / "figlib_tarballs"
+    tgz_dir.mkdir(parents=True, exist_ok=True)
+    out_dir = paths.raw_figlib_dir(root)
+    workers = min(int(cfg.max_workers), 4)
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        futures = [pool.submit(fetch_fire, url, tgz_dir / f"{fire_id}.tgz", out_dir / fire_id, cfg)
+                   for fire_id, url in listed]
+        for fut in tqdm(as_completed(futures), total=len(futures), desc="figlib"):
+            try:
+                result = fut.result()
+            except Exception as exc:  # keep going; errors are reported at the end
+                result = f"error: {exc}"
+            counts[result if result in counts else "error"] += 1
+            if str(result).startswith("error"):
+                print(result)
+    download_labels(root, cfg)
+    return counts
+
+
+def download_crawl(root: Path, cfg, fires: list[str] | None, dry_run: bool) -> dict[str, int]:
+    """Legacy crawler: one HTML directory per fire, JPEGs only."""
+    session = _new_session()
+    jobs = plan_jobs(session, paths.raw_figlib_dir(root), cfg, fires)
     print(f"{len(jobs)} JPEGs listed")
     counts = {"done": 0, "skipped": 0, "error": 0}
     if dry_run:
         return counts
     with ThreadPoolExecutor(max_workers=min(int(cfg.max_workers), 4)) as pool:
-        futures = [pool.submit(download_one, session, j, cfg) for j in jobs]
+        futures = [pool.submit(download_one, session, job, cfg) for job in jobs]
         for fut in tqdm(as_completed(futures), total=len(futures), desc="download"):
             try:
-                res = fut.result()
-            except Exception as e:  # keep going; errors are reported at the end
-                res = f"error: {e}"
-            counts[res if res in counts else "error"] += 1
-            if res.startswith("error"):
-                print(res)
+                result = fut.result()
+            except Exception as exc:
+                result = f"error: {exc}"
+            counts[result if result in counts else "error"] += 1
+            if str(result).startswith("error"):
+                print(result)
     return counts
+
+
+def download(root: str | Path | None = None, fires: list[str] | None = None,
+             dry_run: bool = False, source: str | None = None) -> dict[str, int]:
+    """Download FIgLib into <root>/raw/figlib/{fire_id}/. Returns counts."""
+    cfg = OmegaConf.load(paths.configs_dir() / "data.yaml").download
+    root_path = paths.data_root(root)
+    which = source or str(cfg.get("source", "tar"))
+    if which == "tar":
+        return download_tars(root_path, cfg, fires, dry_run)
+    if which == "crawl":
+        return download_crawl(root_path, cfg, fires, dry_run)
+    raise ValueError(f"unknown download source {which!r} (tar or crawl)")
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -120,8 +272,12 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--data-root", type=Path, default=None)
     ap.add_argument("--fires", nargs="*", default=None, help="only these fire folders")
     ap.add_argument("--dry-run", action="store_true", help="list files without downloading")
+    ap.add_argument("--source", choices=["tar", "crawl"], default=None)
     args = ap.parse_args(argv)
-    print(download(args.data_root, args.fires, args.dry_run))
+    counts = download(args.data_root, args.fires, args.dry_run, args.source)
+    print(counts)
+    if counts["error"]:
+        raise SystemExit(f"{counts['error']} downloads failed")
 
 
 if __name__ == "__main__":

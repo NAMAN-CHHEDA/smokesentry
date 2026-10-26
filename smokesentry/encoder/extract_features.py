@@ -11,6 +11,7 @@ offset_s, missing frames absent.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 from pathlib import Path
 
@@ -81,6 +82,9 @@ def write_meta(encoder_id: str, cfg, D: int, checkpoint: str,
         "checkpoint": checkpoint, "input_size": TILE, "normalization": "imagenet",
         "preprocess_version": data_cfg.preprocess_version, "git_commit": get_git_commit(),
         "created_utc": now_utc_iso(),
+        "checkpoint_sha256": (
+            hashlib.sha256(Path(checkpoint).read_bytes()).hexdigest()
+            if Path(checkpoint).is_file() else None),
     }
     path = paths.feature_meta_path(encoder_id, root)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -91,8 +95,11 @@ def write_meta(encoder_id: str, cfg, D: int, checkpoint: str,
 
 def extract(run: str | Path, encoder_id: str, splits: list[str] | None = None,
             root: str | Path | None = None, max_fires: int | None = None,
-            batch_frames: int = 4) -> list[Path]:
-    """Write C4 for every fire of the given splits (all splits if None). Returns the files."""
+            batch_frames: int = 4, overwrite: bool = False) -> list[Path]:
+    """Write C4 for every fire of the given splits (all splits if None). Returns the files.
+
+    A fire whose npz already validates is skipped unless overwrite.
+    """
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     clf, cfg = load_encoder_run(run, device)
     frames = load_frame_index(root)
@@ -102,13 +109,25 @@ def extract(run: str | Path, encoder_id: str, splits: list[str] | None = None,
         frames = frames[frames["split"].isin(splits)]
     fires = sorted(frames["fire_id"].unique())[:max_fires]
     written = []
+    digest = hashlib.sha256(Path(run, "best.pt").read_bytes()).hexdigest()
     for fire_id in tqdm(fires, desc=f"extract {encoder_id}"):
+        path = paths.feature_file(encoder_id, fire_id, root)
+        sidecar = path.with_suffix(".sha")
+        same_ckpt = sidecar.is_file() and sidecar.read_text(encoding="utf-8").strip() == digest
+        if not overwrite and same_ckpt and path.is_file():
+            try:
+                validate_feature_file(path, clf.encoder.D)
+            except (AssertionError, OSError, ValueError, KeyError) as exc:
+                print(f"recomputing {fire_id}: {exc}")
+            else:
+                written.append(path)
+                continue
         g = frames[frames["fire_id"] == fire_id].sort_values("offset_s")
         feats, logits = encode_frames(
             clf, [paths.resolve(p, root) for p in g["proc_path"]], device, batch_frames)
         tl = c3["labels"][[row_of[f] for f in g["frame_id"]]]
-        path = paths.feature_file(encoder_id, fire_id, root)
         write_feature_file(path, feats, logits, g, tl)
+        sidecar.write_text(digest + "\n", encoding="utf-8")
         written.append(path)
     write_meta(encoder_id, cfg, clf.encoder.D, Path(run, "best.pt").as_posix(), root)
     return written
@@ -137,8 +156,12 @@ def baseline_preds_from_cache(encoder_id: str, frames: pd.DataFrame, run_id: str
 
 
 def write_baseline_preds(run: str | Path, encoder_id: str, split: str, run_id: str, seed: int,
-                         root: str | Path | None = None) -> Path:
+                         root: str | Path | None = None, overwrite: bool = False) -> Path:
     """Write runs/{run}/preds_{split}.parquet for the encoder-only baseline, validated."""
+    out = paths.preds_path(run, split)
+    if out.is_file() and not overwrite:
+        print(f"baseline already exists: {out}")
+        return out
     frames = load_frame_index(root, split)
     df = baseline_preds_from_cache(encoder_id, frames, run_id, seed, root)
     out = paths.preds_path(run, split)
@@ -157,14 +180,15 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--baseline-splits", nargs="*", default=["val", "test"])
     ap.add_argument("--data-root", type=Path, default=None)
     ap.add_argument("--batch-frames", type=int, default=4)
+    ap.add_argument("--overwrite", action="store_true", help="recompute features and baselines")
     args = ap.parse_args(argv)
     files = extract(args.run, args.encoder_id, args.splits, args.data_root,
-                    batch_frames=args.batch_frames)
+                    batch_frames=args.batch_frames, overwrite=args.overwrite)
     print(f"wrote {len(files)} C4 files to {paths.features_dir(args.encoder_id, args.data_root)}")
     cfg = OmegaConf.load(args.run / "config.yaml")
     for split in args.baseline_splits:
         out = write_baseline_preds(args.run, args.encoder_id, split, str(cfg.run_id),
-                                   int(cfg.seed), args.data_root)
+                                   int(cfg.seed), args.data_root, overwrite=args.overwrite)
         print(f"wrote baseline {out}")
 
 
