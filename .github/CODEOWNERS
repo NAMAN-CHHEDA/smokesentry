@@ -1,0 +1,14 @@
+# .github/CODEOWNERS  (replace with real GitHub usernames)
+# TODO(team): replace the placeholders below before turning on branch protection:
+#   @ayush-gh -> Ayush's GitHub username, @manav-gh -> Manav's,
+#   @naman-gh -> Naman's, @mansi-gh -> Mansi's.
+/smokesentry/data/        @ayush-gh
+/smokesentry/eval/        @ayush-gh
+/smokesentry/app/         @ayush-gh
+/smokesentry/encoder/     @manav-gh
+/smokesentry/temporal/    @naman-gh
+/smokesentry/detector/    @mansi-gh
+/smokesentry/explain/     @mansi-gh
+/smokesentry/contracts.py @ayush-gh @manav-gh @naman-gh @mansi-gh
+/smokesentry/data/tiling.py @ayush-gh @manav-gh @naman-gh @mansi-gh
+/docs/                    @ayush-gh @manav-gh @naman-gh @mansi-gh

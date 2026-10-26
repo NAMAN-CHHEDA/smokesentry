@@ -1,0 +1,16 @@
+name: ci
+on: [pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.11"}
+      # CPU-only torch from the PyTorch CPU index (much smaller than the default CUDA wheels)
+      - run: pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+      - run: pip install -r requirements.txt --extra-index-url https://download.pytorch.org/whl/cpu
+      - run: pip install -e .
+      - run: ruff check .
+      - run: SMOKESENTRY_DATA=$RUNNER_TEMP/data python scripts/make_fake_data.py
+      - run: SMOKESENTRY_DATA=$RUNNER_TEMP/data pytest -q
