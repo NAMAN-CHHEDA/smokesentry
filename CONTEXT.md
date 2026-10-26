@@ -1,5 +1,5 @@
 # SmokeSentry — Project Context
-_Last updated: 2026-10-26 04:35 PT (Ayush Gawai) — commit 0497849_
+_Last updated: 2026-10-26 13:10 PT (Ayush Gawai) — commit 9f5d5d9_
 
 <!--
 How to update (AGENTS.md rule 11): every commit that changes anything outside this file must also
@@ -10,8 +10,8 @@ real short sha. Results are copied from runs/*/metrics_*.json only, never typed 
 
 ## Current state
 - Works: full starter pipeline on fake data (C1→C8, app, detector, Grad-CAM), checked step by step in a fresh clone on 2026-10-26.
-- Running: MIL encoder, 10 epochs, batch 4, on the RTX 5080 (`C:\SmokeSentry`). FIgLib index and preprocess are done.
-- Blocked: D-Fire is not on disk. The OneDrive share returns 403 without a Microsoft login, so the detector has not started. Masks are still not public.
+- Works on real data: FIgLib index, MIL encoder, five temporal runs, and Grad-CAM on the check set. All of those finished on the RTX 5080 at 08:37 PT. The GPU is idle.
+- Blocked: D-Fire is not on disk. The OneDrive share returns 403 without a Microsoft login, so there is no mAP. Masks are still not public.
 - Design doc in the repo is still v1.0; the decisions below are not in it yet.
 
 ## Deadlines
@@ -25,7 +25,7 @@ real short sha. Results are copied from runs/*/metrics_*.json only, never typed 
 | Person | Task IDs | Branch | Status |
 |---|---|---|---|
 | Naman Chheda | repo setup (12.1), NC-1–NC-3 starter, smoke test + CONTEXT.md | main | starter code merged; NC-4 waits for the mnv3l-v1 feature cache |
-| Ayush Gawai | AG-0, AG-2–AG-7, real-data runs for the status report | `ag/real-data` | data stage done on the GPU machine; MIL encoder training is in progress |
+| Ayush Gawai | AG-0, AG-2–AG-7, real-data runs for the status report | `ag/real-data` | data, encoder, temporal, and Grad-CAM finished on the GPU machine; detector skipped (no D-Fire) |
 | Manav Patel | MP-1–MP-3 | — | starter code on main; MP-3 (real training) not reported yet (Manav: please update) |
 | Mansi Verma | MV-1–MV-3 | — | starter code on main; D-Fire training not reported yet (Mansi: please update) |
 
@@ -34,7 +34,12 @@ Numbers are copied from `runs/*/metrics_*.json` only, never typed from memory.
 
 | run_id | split | F1 | TTD min | notes |
 |---|---|---|---|---|
-| — | — | — | — | No real-data runs yet. Fake-data smoke runs are not results and are not listed. |
+| encoder-mnv3l-s0-20261026 | val | 0.6569224522939505 | 0.09470899470899471 | precision 0.5042592977353002, recall 0.9421583850931677, threshold 0.05, early stop epoch 6, best epoch 2. Alarm pttd 5.712239583333334 |
+| temporal-none-mnv3l-v1-T1-s0-20261026 | val | 0.6703983337672481 | 0.0 | precision 0.5043086564825695, recall 0.999611801242236, threshold 0.82 |
+| temporal-lstm-mnv3l-v1-T2-s0-20261026 | val | 0.6709256844850066 | 0.0 | precision 0.5051040439733019, recall 0.9988354037267081, threshold 0.75 |
+| temporal-gru-mnv3l-v1-T2-s0-20261026 | val | 0.670225231089702 | 0.0 | precision 0.5042115572967679, recall 0.9992236024844721, threshold 0.87 |
+| temporal-cfc-mnv3l-v1-T2-s0-20261026 | val | 0.6697867914716589 | 0.0 | precision 0.5035183737294762, recall 1.0, threshold 0.05. Alarm detect_rate_2min 0.0 |
+| temporal-cfc-mnv3l-v1-T4-s0-20261026 | val | 0.6697867914716589 | 0.0 | precision 0.5035183737294762, recall 1.0, threshold 0.05. Alarm ttd_mean_min 18.833333333333332 |
 
 ## Decisions log
 | Date | Decision | Why |
@@ -65,7 +70,8 @@ Numbers are copied from `runs/*/metrics_*.json` only, never typed from memory.
 ## Change log
 | Date | Author | Commit | What changed |
 |---|---|---|---|
-| 2026-10-26 | Ayush Gawai | pending | Copied `index/stats.json` into FOR THE REPORT. MIL encoder training is running on the RTX 5080. |
+| 2026-10-26 | Ayush Gawai | pending | Copied val metrics and pointing summaries into FOR THE REPORT. Pipeline finished 08:37 PT. Detector still skipped. |
+| 2026-10-26 | Ayush Gawai | 9f5d5d9 | Copied `index/stats.json` into FOR THE REPORT. MIL encoder training was running on the RTX 5080. |
 | 2026-10-26 | Ayush Gawai | 0497849 | Two 2025 sequences store some offsets twice (`+` and `%%2B`). The index keeps the plain filename so frame_id stays unique. Those sequences are test2. |
 | 2026-10-26 | Ayush Gawai | 6abc1f7 | The frame index skips a JPEG PIL cannot open instead of aborting. One such file is `20231110.112257-Border36Fire-om-w-mobo-c/1699646403_+02226.jpg`. |
 | 2026-10-26 | Ayush Gawai | 1a5ad3b | Index accepts `%%2B` as `+` in frame names and skips the 180 offset-less frames in `20200831_FIRE_wc-n-mobo-c`. |
@@ -90,10 +96,10 @@ Numbers are copied from `runs/*/metrics_*.json` only, never typed from memory.
 ## Next steps
 1. Everyone: `git pull`, `git config core.hooksPath .githooks`, read this file, run `python scripts/smoke_test.py`.
 2. Naman: replace the CODEOWNERS placeholders with real usernames and protect `main` (PRs only, 1 approval, CI must pass).
-3. Ayush: the split file and the Tar downloader are on `ag/real-data`. Next is the GPU run (data, MIL encoder, temporal val table, D-Fire, Grad-CAM). `docs/data_notes.md` is not edited in this pass.
-4. Manav: MIL is available as `supervision=mil` on `encoder/train.py`. The status-report MP-3 run has not started.
-5. Mansi: download D-Fire, `prepare_dfire`, MV-2 stage-1 training.
-6. Naman: design doc v1.1 PR with the decisions and fixes above; NC-4 (none-T1, LSTM-T2) once `mnv3l-v1` exists.
+3. Ayush: data, MIL encoder, temporal val table, and Grad-CAM finished on the GPU machine. D-Fire is the missing piece. `docs/data_notes.md` is not edited in this pass.
+4. Manav: the status-report MIL run is `encoder-mnv3l-s0-20261026` on the GPU machine (early stop epoch 6). Features are in `features/mnv3l-v1`.
+5. Mansi: D-Fire is not on the machine (OneDrive returns 403). Download it, then `prepare_dfire` and MV-2.
+6. Naman: design doc v1.1 PR with the decisions and fixes above. none-T1 and LSTM-T2 already have val metrics on `ag/real-data`.
 7. All: status report by Wed Oct 28, 4:59 pm PT; every number from a C8 file.
 
 ## How to run
@@ -141,13 +147,21 @@ Cells that say "not run" have no file yet. Do not replace them from memory.
 
 Overall: 41447 frames, positive share 0.5066952976089946, 98 fires with at least one missing frame. Figures: `C:\SmokeSentry\data\index\figures\frames_per_split.png` and `C:\SmokeSentry\data\index\figures\missing_frames.png`.
 
-Encoder baseline on val: not run.
+**Encoder baseline on val** (`runs/encoder-mnv3l-s0-20261026/metrics_val.json`). Early stop at epoch 6; best val F1 was epoch 2. F1 0.6569224522939505, precision 0.5042592977353002, recall 0.9421583850931677, accuracy 0.5044956997654417, threshold 0.05, TTD 0.09470899470899471 min, 1 fire missed. Alarm: theta 0.3, k 1, mean TTD 3.426944444444444 min, pttd 5.712239583333334 min, detect rate 2 min 0.734375, 5 min 0.78125, 264 false-alarm events, 6.194517226545697 per camera-hour.
 
-Temporal comparison on val: not run.
+**Temporal comparison on val** (each `metrics_val.json`, 64 fires, 5116 frames). The grouped table is `runs/tables_val.md`.
 
-D-Fire mAP@50: not run.
+| run | F1 | precision | recall | threshold | TTD min | alarm mean TTD min | detect 2 min | FA / camera-hour |
+|---|---|---|---|---|---|---|---|---|
+| none T1 | 0.6703983337672481 | 0.5043086564825695 | 0.999611801242236 | 0.82 | 0.0 | 0.0 | 1.0 | 1.50170114582926 |
+| lstm T2 | 0.6709256844850066 | 0.5051040439733019 | 0.9988354037267081 | 0.75 | 0.0 | 0.0 | 1.0 | 1.50170114582926 |
+| gru T2 | 0.670225231089702 | 0.5042115572967679 | 0.9992236024844721 | 0.87 | 0.0 | 0.0 | 1.0 | 1.50170114582926 |
+| cfc T2 | 0.6697867914716589 | 0.5035183737294762 | 1.0 | 0.05 | 0.0 | null | 0.0 | 0.0 |
+| cfc T4 | 0.6697867914716589 | 0.5035183737294762 | 1.0 | 0.05 | 0.0 | 18.833333333333332 | 0.015625 | 0.3284971256501506 |
 
-Grad-CAM figure paths and pointing game: not run.
+D-Fire mAP@50: not run. `04_detector` was skipped because `raw/dfire/train/images` is not on the machine.
+
+**Grad-CAM** on the 309 boxed positive check frames. Grad-CAM hit rate 0.032362459546925564 (random baseline 0.00811980621957972), heatmaps in `runs/xai-gradcam-mnv3l-s0-20261026/heatmaps`. Grad-CAM++ hit rate 0.025889967637540454 (same baseline), heatmaps in `runs/xai-gradcampp-mnv3l-s0-20261026/heatmaps`.
 
 **Difficulties hit so far**
 - The Tar index and the label indexes use unquoted `href=` links, so the original folder crawler lists nothing. Label directories return 403 unless the URL ends in `index.html`.
