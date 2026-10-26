@@ -46,12 +46,16 @@ def get_with_retries(session: requests.Session, url: str, retries: int, backoff_
     for attempt in range(retries + 1):
         try:
             r = session.get(url, timeout=timeout_s, **kw)
-            if r.status_code < 500 and r.status_code != 429:
-                r.raise_for_status()
-                return r
         except requests.RequestException:
             if attempt == retries:
                 raise
+        else:
+            if r.ok:
+                return r
+            if r.status_code != 429 and r.status_code < 500:
+                r.raise_for_status()
+            if attempt == retries:
+                r.raise_for_status()
         time.sleep(backoff_s * 2**attempt)
     raise RuntimeError(f"giving up on {url}")
 
@@ -200,6 +204,9 @@ def download_labels(root: Path, cfg) -> None:
                                  cfg, (".xml",))
         for key in total:
             total[key] += counts[key]
+        if counts["done"] == 0 and counts["skipped"] == 0 and counts["error"]:
+            print("labels voc: xml files are not publicly readable; keeping the CSV boxes")
+            break
     print("labels voc", total)
 
 
