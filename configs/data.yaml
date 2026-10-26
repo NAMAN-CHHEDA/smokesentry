@@ -1,0 +1,26 @@
+# Data pipeline settings (owner: Ayush). Geometry constants live in smokesentry/data/tiling.py.
+preprocess_version: v1
+split_version: v1
+
+preprocess:
+  num_workers: 4            # multiprocessing workers for resize + crop
+
+download:
+  base_url: https://hpwren.ucsd.edu/FIgLib/HPWREN-FIgLib-Data/
+  max_workers: 4            # at most 4 parallel requests (HPWREN etiquette)
+  retries: 5
+  backoff_s: 2.0            # exponential backoff base
+  timeout_s: 60
+
+fake:
+  seed: 255
+  n_frames: 20
+  first_offset_s: -600
+  step_s: 60
+  drop_per_fire: 2
+  signal_tiles: [20, 21]
+  signal_dims: 16
+  signal_strength: 1.5
+  encoders:
+    fake-mnv3l: 960
+    fake-dinov2s: 384
