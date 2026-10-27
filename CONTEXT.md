@@ -1,5 +1,5 @@
 # SmokeSentry — Project Context
-_Last updated: 2026-10-27 14:05 PT (Naman Chheda) — commit f025009_
+_Last updated: 2026-10-27 14:10 PT (Naman Chheda) — commit e982b9c_
 
 <!--
 How to update (AGENTS.md rule 11): every commit that changes anything outside this file must also
@@ -80,7 +80,8 @@ rebased commit, listed under the PR's Commits tab.
 
 | Date | Author | Commit | What changed |
 |---|---|---|---|
-| 2026-10-27 | Naman Chheda | pending | Added docs/data_stats.md (split counts and per-split frame stats copied exactly from FOR THE REPORT; source: the GPU machine's index/stats.json). docs/data_notes.md answers the D-0 questions and lists the HPWREN quirks. |
+| 2026-10-27 | Naman Chheda | pending | Fix CI rule-11 job: after a force-push the old tip is gone, so before..after was an invalid range; it now falls back to the commits the branch adds over the default branch. |
+| 2026-10-27 | Naman Chheda | e982b9c | Added docs/data_stats.md (split counts and per-split frame stats copied exactly from FOR THE REPORT; source: the GPU machine's index/stats.json). docs/data_notes.md answers the D-0 questions and lists the HPWREN quirks. |
 | 2026-10-27 | Naman Chheda | f025009 | CONTEXT.md after the rebase on main: GPU machine login/IP and absolute paths removed; main's smoke-test and Ayush's real-data entries merged; Current state rewritten; stale CI line removed; always-positive val issue logged. |
 | 2026-10-27 | Naman Chheda | 2f9993c | Notebooks: ruff-clean (imports moved to the top of each cell) and outputs cleared. Pre-commit hook now blocks staged notebooks that contain outputs; `python .githooks/pre-commit --strip NB.ipynb` clears them. |
 | 2026-10-26 | Ayush Gawai | PR #1 · 5325c38 | D-Fire test mAP from `smokesentry_meta.json`: overall mAP50 0.7911953026333179, smoke mAP50 0.8510541069394435. Finished 17:34 PT. |
