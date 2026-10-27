@@ -1,5 +1,5 @@
 # SmokeSentry — Project Context
-_Last updated: 2026-10-27 14:03 PT (Naman Chheda) — commit 5325c38_
+_Last updated: 2026-10-27 14:04 PT (Naman Chheda) — commit 2f9993c_
 
 <!--
 How to update (AGENTS.md rule 11): every commit that changes anything outside this file must also
@@ -9,10 +9,11 @@ real short sha. Results are copied from runs/*/metrics_*.json only, never typed 
 -->
 
 ## Current state
-- Works: full starter pipeline on fake data (C1→C8, app, detector, Grad-CAM), checked step by step in a fresh clone on 2026-10-26.
-- Works on real data: FIgLib index, MIL encoder, five temporal runs, Grad-CAM on the check set, and YOLO11s on D-Fire. The FIgLib stages finished at 08:37 PT. The detector finished at 17:34 PT (`DFIRE_OK`). The GPU is idle.
-- Blocked: masks are still not public.
-- Design doc in the repo is still v1.0; the decisions below are not in it yet.
+- Fake data: `python scripts/smoke_test.py` passes every step from a fresh clone (docs/SMOKE_TEST.md); CI runs tests + the rule-11 check on every push and PR.
+- Real data (2026-10-26, on the GPU machine (Ayush's workstation; ask Ayush for access); runs and index live only there): FIgLib download/index/stats, MIL encoder, five temporal val runs, Grad-CAM on the check set, YOLO11s on D-Fire all finished.
+- Problem: the val results collapse to always-positive (Known issues), so they do not compare models yet. Diagnostics are next, before the status report (Wed Oct 28).
+- As of 2026-10-27 the real-data branch (PR #1) is rebased on main and squash-merged into main.
+- Open: masks are not public (encoder is MIL); design doc in the repo is still v1.0, the decisions below are not in it yet.
 
 ## Deadlines
 | What | When |
@@ -24,7 +25,7 @@ real short sha. Results are copied from runs/*/metrics_*.json only, never typed 
 ## Who is doing what right now
 | Person | Task IDs | Branch | Status |
 |---|---|---|---|
-| Naman Chheda | repo setup (12.1), NC-1–NC-3 starter, smoke test + CONTEXT.md | main | val numbers for the status report are in FOR THE REPORT on `ag/real-data`. Feature cache is on the GPU machine at `C:\SmokeSentry\data\features\mnv3l-v1` |
+| Naman Chheda | repo setup (12.1), NC-1–NC-3 starter, smoke test + CONTEXT.md | main | merged PR #1 (real data) into main; next: diagnose the always-positive val results, design doc v1.1. The `mnv3l-v1` feature cache is on the GPU machine (Ayush's workstation; ask Ayush for access) |
 | Ayush Gawai | AG-0, AG-2–AG-7, real-data runs for the status report | `ag/real-data` | data, encoder, temporal, Grad-CAM, and D-Fire test mAP are done. Numbers are in FOR THE REPORT |
 | Manav Patel | MP-1–MP-3 | — | status-report MIL run is `encoder-mnv3l-s0-20261026` (early stop epoch 6, best val F1 in the table below) |
 | Mansi Verma | MV-1–MV-3 | — | YOLO11s finished 60 epochs (`det-yolo11s-dfire-s0`). Test mAP is in FOR THE REPORT |
@@ -57,6 +58,7 @@ D-Fire detector (`runs/det-yolo11s-dfire-s0/smokesentry_meta.json`, key `val_tes
 | 2026-10-26 | D-Fire images come from Hugging Face `hanvithSai/gavin-dfire-raw` (Kaggle `shubhamkarande13/d-fire`), and the real train uses epochs 60, batch 16, workers 0 | The author OneDrive link returns 403. Batch 16 is the 16 GB laptop override of the yaml default 32. Windows DataLoader workers stay at 0 |
 
 ## Known issues / open questions
+- Val results collapse to always-positive. Val positive share is 0.5035, so always-positive F1 = 0.6698, which equals the CfC runs. Thresholds hit the 0.05 search floor. cfc-T2 frame recall is 1.0 but its alarm never fires. Diagnostics are next.
 - Design doc v1.0 disagrees with the decisions above (split source, 10 vs 9 check fires, MIL) and lacks AGENTS.md rule 11 in section 13.1. Needs v1.1.
 - `encoder/train.py` still defaults to tile supervision so the fake-data tests keep their tile labels. Real training passes `supervision=mil`.
 - The HPWREN Tar index and the label indexes use unquoted `href=` links. Requesting the label directory without `index.html` returns 403. The VOC xml files themselves also return 403; the CSV boxes are the public labels, and the downloader stops the VOC walk after the first unreadable fire instead of retrying.
@@ -68,25 +70,31 @@ D-Fire detector (`runs/det-yolo11s-dfire-s0/smokesentry_meta.json`, key `val_tes
 - `.github/CODEOWNERS` still has placeholders (@ayush-gh, ...).
 - `httpx` (needed by the app tests) is only installed transitively via ultralytics; Ultralytics downloads `Arial.ttf` on first training even with plots off.
 - `run_eval` checks C5 coverage against the C1 of `--data-root`; pass `--data-root` for fake runs.
-- CI (tests + rule-11 job) has not run on GitHub yet; check the Actions tab after the next push.
+- CI warns that `actions/checkout@v4` and `actions/setup-python@v5` target the deprecated Node.js 20; bump them when newer majors are available. CI does not run `scripts/smoke_test.py` (tests only).
+- Smoke test does not cover: real FIgLib/D-Fire data, pretrained weights, GPU, the app page in a browser (docs/SMOKE_TEST.md "Not tested").
+- The GPU machine's login and IP were removed from this file on 2026-10-27, but they are still in the pre-squash commits of PR #1 on GitHub.
 
 ## Change log
+Rows marked `PR #1 · <sha>` were rebased onto main and squash-merged in PR #1; the sha is the
+rebased commit, listed under the PR's Commits tab.
+
 | Date | Author | Commit | What changed |
 |---|---|---|---|
-| 2026-10-27 | Naman Chheda | pending | Notebooks: ruff-clean (imports moved to the top of each cell) and outputs cleared. Pre-commit hook now blocks staged notebooks that contain outputs; python .githooks/pre-commit --strip NB.ipynb clears them. |
-| 2026-10-26 | Ayush Gawai | 5325c38 | D-Fire test mAP from `smokesentry_meta.json`: overall mAP50 0.7911953026333179, smoke mAP50 0.8510541069394435. Finished 17:34 PT. |
-| 2026-10-26 | Ayush Gawai | 699db2d | D-Fire was on epoch 14 of 60 at 14:17 PT. The lab checkout matches this branch. mAP is still not written. |
-| 2026-10-26 | Ayush Gawai | 37b798a | Status for the group: D-Fire training is in progress (17221 train / 4306 test). mAP is still not written. |
-| 2026-10-26 | Ayush Gawai | f9d40fe | Detector train forwards a `workers` override. D-Fire is fetched from the public Hugging Face mirror because the author OneDrive link returns 403. |
-| 2026-10-26 | Ayush Gawai | 4d5d544 | Copied val metrics and pointing summaries into FOR THE REPORT. Pipeline finished 08:37 PT. Detector was skipped. |
-| 2026-10-26 | Ayush Gawai | 9f5d5d9 | Copied `index/stats.json` into FOR THE REPORT. MIL encoder training was running on the RTX 5080. |
-| 2026-10-26 | Ayush Gawai | 0497849 | Two 2025 sequences store some offsets twice (`+` and `%%2B`). The index keeps the plain filename so frame_id stays unique. Those sequences are test2. |
-| 2026-10-26 | Ayush Gawai | 6abc1f7 | The frame index skips a JPEG PIL cannot open instead of aborting. One such file is `20231110.112257-Border36Fire-om-w-mobo-c/1699646403_+02226.jpg`. |
-| 2026-10-26 | Ayush Gawai | 1a5ad3b | Index accepts `%%2B` as `+` in frame names and skips the 180 offset-less frames in `20200831_FIRE_wc-n-mobo-c`. |
-| 2026-10-26 | Ayush Gawai | eda058a | A download with some fires on disk continues when one tarball fails. `20250123_GilmanFire_tdllns-mobo-c.tgz` was 150 bytes and would not extract. |
-| 2026-10-26 | Ayush Gawai | 2f86716 | Downloader does not retry HTTP 403. VOC xmls are not public; CSV boxes are kept and the VOC walk stops after the first unreadable fire. |
+| 2026-10-27 | Naman Chheda | pending | CONTEXT.md after the rebase on main: GPU machine login/IP and absolute paths removed; main's smoke-test and Ayush's real-data entries merged; Current state rewritten; stale CI line removed; always-positive val issue logged. |
+| 2026-10-27 | Naman Chheda | 2f9993c | Notebooks: ruff-clean (imports moved to the top of each cell) and outputs cleared. Pre-commit hook now blocks staged notebooks that contain outputs; `python .githooks/pre-commit --strip NB.ipynb` clears them. |
+| 2026-10-26 | Ayush Gawai | PR #1 · 5325c38 | D-Fire test mAP from `smokesentry_meta.json`: overall mAP50 0.7911953026333179, smoke mAP50 0.8510541069394435. Finished 17:34 PT. |
+| 2026-10-26 | Ayush Gawai | PR #1 · cf99e3e | D-Fire was on epoch 14 of 60 at 14:17 PT. The lab checkout matches this branch. mAP is still not written. |
+| 2026-10-26 | Ayush Gawai | PR #1 · 87b7e5b | Status for the group: D-Fire training is in progress (17221 train / 4306 test). mAP is still not written. |
+| 2026-10-26 | Ayush Gawai | PR #1 · e6bd973 | Detector train forwards a `workers` override. D-Fire is fetched from the public Hugging Face mirror because the author OneDrive link returns 403. |
+| 2026-10-26 | Ayush Gawai | PR #1 · 5f02757 | Copied val metrics and pointing summaries into FOR THE REPORT. Pipeline finished 08:37 PT. Detector was skipped. |
+| 2026-10-26 | Ayush Gawai | PR #1 · 78eec14 | Copied `index/stats.json` into FOR THE REPORT. MIL encoder training was running on the RTX 5080. |
+| 2026-10-26 | Ayush Gawai | PR #1 · 8b84f10 | Two 2025 sequences store some offsets twice (`+` and `%%2B`). The index keeps the plain filename so frame_id stays unique. Those sequences are test2. |
+| 2026-10-26 | Ayush Gawai | PR #1 · d2ac848 | The frame index skips a JPEG PIL cannot open instead of aborting. One such file is `20231110.112257-Border36Fire-om-w-mobo-c/1699646403_+02226.jpg`. |
+| 2026-10-26 | Ayush Gawai | PR #1 · 3358da1 | Index accepts `%%2B` as `+` in frame names and skips the 180 offset-less frames in `20200831_FIRE_wc-n-mobo-c`. |
+| 2026-10-26 | Ayush Gawai | PR #1 · 682c0ea | A download with some fires on disk continues when one tarball fails. `20250123_GilmanFire_tdllns-mobo-c.tgz` was 150 bytes and would not extract. |
+| 2026-10-26 | Ayush Gawai | PR #1 · 4bc3541 | Downloader does not retry HTTP 403. VOC xmls are not public; CSV boxes are kept and the VOC walk stops after the first unreadable fire. |
 | 2026-10-26 | Naman Chheda | 97657c9 | docs/SMOKE_TEST.md: clean-clone results (all steps a-j pass from a fresh GitHub clone; step k skipped), the bugs fixed, and what is not tested. |
-| 2026-10-26 | Ayush Gawai | 5c710e9 | Real-data prep on `ag/real-data`: Tar-index downloader, fire-level split (526 sequences), MIL encoder training, resume/skip for training and feature extraction, stats figures, stage notebooks. GPU jobs not started. |
+| 2026-10-26 | Ayush Gawai | PR #1 · 14644b7 | Real-data prep on `ag/real-data`: Tar-index downloader, fire-level split (526 sequences), MIL encoder training, resume/skip for training and feature extraction, stats figures, stage notebooks. GPU jobs not started. |
 | 2026-10-26 | Naman Chheda | 710db97 | Added scripts/smoke_test.py: steps a-j (ruff, pytest, fake data, encoder, temporal grid, ablations, alarm sweep, detector, Grad-CAM, app, determinism) on a temp fake root; exits non-zero on failure. |
 | 2026-10-26 | Naman Chheda | 6270921 | README: fixed the fake-data FAKE variable (SMOKESENTRY_DATA is in .env, not the shell), absolute .env path, quoting, PowerShell activation note; added hook setup, CONTEXT.md, run_tag example. pytest -q now shows the pass count. |
 | 2026-10-26 | Naman Chheda | 8e88933 | Fix: temporal run_id gains optional run_tag (before the seed) so E3/E4 ablations no longer overwrite the main run; warns when a run folder is reused. |
@@ -102,13 +110,13 @@ D-Fire detector (`runs/det-yolo11s-dfire-s0/smokesentry_meta.json`, key `val_tes
 | 2026-10-25 | Naman Chheda | 98af013 | Repo created with the system design doc. |
 
 ## Next steps
-1. Everyone: `git pull`, `git config core.hooksPath .githooks`, read this file, run `python scripts/smoke_test.py`.
-2. Naman: replace the CODEOWNERS placeholders with real usernames and protect `main` (PRs only, 1 approval, CI must pass).
-3. Ayush: data, MIL encoder, temporal val table, Grad-CAM, and D-Fire test mAP are in FOR THE REPORT. `docs/data_notes.md` is not edited in this pass.
-4. Manav: the status-report MIL run is `encoder-mnv3l-s0-20261026` on the GPU machine (early stop epoch 6). Features are in `features/mnv3l-v1`.
-5. Mansi: YOLO11s finished on the GPU machine. Test mAP50 is 0.7911953026333179 overall and 0.8510541069394435 for smoke, from `runs/det-yolo11s-dfire-s0/smokesentry_meta.json`.
-6. Naman: design doc v1.1 PR with the decisions and fixes above. none-T1 and LSTM-T2 already have val metrics on `ag/real-data`.
-7. All: status report by Wed Oct 28, 4:59 pm PT; every number from a C8 file.
+1. Everyone: `git pull` main, `git config core.hooksPath .githooks`, read this file, run `python scripts/smoke_test.py`.
+2. Naman + Ayush: diagnose the always-positive val results (Known issues) before any of them go in the status report as a model comparison.
+3. Naman: replace the CODEOWNERS placeholders with real usernames and protect `main` (PRs only, 1 approval, CI must pass).
+4. Naman: design doc v1.1 PR with the decisions and fixes above (waiting on the v1.1 file).
+5. Manav: review the status-report MIL run `encoder-mnv3l-s0-20261026` (on the GPU machine, early stop epoch 6) and own the encoder from here.
+6. Mansi: review YOLO11s `det-yolo11s-dfire-s0` (on the GPU machine) and own the detector from here.
+7. All: status report by Wed Oct 28, 4:59 pm PT; every number from a C8 file or `docs/data_stats.md`.
 
 ## How to run
 ```bash
@@ -120,8 +128,8 @@ Data lives in `SMOKESENTRY_DATA` (set in `.env`, absolute path; fake data in `<t
 Run artifacts (checkpoints, C5–C8) go to `runs/{run_id}/` in the repo folder, git-ignored; share
 checkpoints via the team Drive folder `SmokeSentry/checkpoints/{run_id}/`.
 
-Real-data machine (2026-10-26): `ADS-Admin@100.125.217.67` (Windows, RTX 5080 Laptop, 16 GB, Python 3.12).
-Repo: `C:\SmokeSentry\smokesentry`. Data: `C:\SmokeSentry\data` (`SMOKESENTRY_DATA`). Runs stay in that checkout's `runs\`.
+Real-data runs: GPU machine (Ayush's workstation; ask Ayush for access), Windows, RTX 5080 Laptop
+16 GB, Python 3.12. Its data root holds the real index and features; runs stay in that checkout's `runs/`.
 Re-running a finished training/extract/detector step is a no-op (`DONE`, existing npz, or
 `TRAIN_DONE`). Pass `--force` to redo it.
 
@@ -142,7 +150,7 @@ Cells that say "not run" have no file yet. Do not replace them from memory.
 | test2 | 193 |
 | omitted | 26 |
 
-**Frames** from `C:\SmokeSentry\data\index\stats.json` (2026-10-26). 524 fires had at least one indexed frame. One train sequence (`20200831_FIRE_wc-n-mobo-c`) had no usable filenames, and one test2 tarball (`20250123_GilmanFire_tdllns-mobo-c`) was 150 bytes, so those two sequences from the table above are absent here.
+**Frames** from `index/stats.json` on the GPU machine (Ayush's workstation; ask Ayush for access) (2026-10-26). 524 fires had at least one indexed frame. One train sequence (`20200831_FIRE_wc-n-mobo-c`) had no usable filenames, and one test2 tarball (`20250123_GilmanFire_tdllns-mobo-c`) was 150 bytes, so those two sequences from the table above are absent here.
 
 | split | fires | frames | positive frames | positive share | fires with missing frames |
 |---|---|---|---|---|---|
@@ -153,7 +161,7 @@ Cells that say "not run" have no file yet. Do not replace them from memory.
 | test2 | 192 | 15440 | 7846 | 0.508160621761658 | 15 |
 | omitted | 26 | 2017 | 1040 | 0.5156172533465543 | 8 |
 
-Overall: 41447 frames, positive share 0.5066952976089946, 98 fires with at least one missing frame. Figures: `C:\SmokeSentry\data\index\figures\frames_per_split.png` and `C:\SmokeSentry\data\index\figures\missing_frames.png`.
+Overall: 41447 frames, positive share 0.5066952976089946, 98 fires with at least one missing frame. Figures: `index/figures/frames_per_split.png` and `index/figures/missing_frames.png` on the GPU machine (Ayush's workstation; ask Ayush for access).
 
 **Encoder baseline on val** (`runs/encoder-mnv3l-s0-20261026/metrics_val.json`). Early stop at epoch 6; best val F1 was epoch 2. F1 0.6569224522939505, precision 0.5042592977353002, recall 0.9421583850931677, accuracy 0.5044956997654417, threshold 0.05, TTD 0.09470899470899471 min, 1 fire missed. Alarm: theta 0.3, k 1, mean TTD 3.426944444444444 min, pttd 5.712239583333334 min, detect rate 2 min 0.734375, 5 min 0.78125, 264 false-alarm events, 6.194517226545697 per camera-hour.
 
