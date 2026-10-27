@@ -1,5 +1,5 @@
 # SmokeSentry — Project Context
-_Last updated: 2026-10-27 14:40 PT (Naman Chheda) — commit 71b926d_
+_Last updated: 2026-10-27 14:41 PT (Naman Chheda) — commit 98832b5_
 
 <!--
 How to update (AGENTS.md rule 11): every commit that changes anything outside this file must also
@@ -87,7 +87,8 @@ rebased commit, listed under the PR's Commits tab.
 
 | Date | Author | Commit | What changed |
 |---|---|---|---|
-| 2026-10-27 | Naman Chheda | pending | scripts/linear_probe.py: logistic regression on max/mean-pooled C4 features, train -> val ROC-AUC/AP (configs/probe.yaml). tests/test_diagnostics.py: hand-computed AUC/AP/always-positive F1, alarm-sweep and skip regressions, D-G. |
+| 2026-10-27 | Naman Chheda | pending | scripts/run_diagnostics.md: GPU-machine steps for Ayush (rescore v1 val runs, linear probe, mnv3l-v2 encoder, temporal T4 heads with temporal_input=both, val eval with plots) and where each number goes in FOR THE REPORT. |
+| 2026-10-27 | Naman Chheda | 98832b5 | scripts/linear_probe.py: logistic regression on max/mean-pooled C4 features, train -> val ROC-AUC/AP (configs/probe.yaml). tests/test_diagnostics.py: hand-computed AUC/AP/always-positive F1, alarm-sweep and skip regressions, D-G. |
 | 2026-10-27 | Naman Chheda | 71b926d | Training fixes (config flags): labels.min_pos_offset_s=180 drops early positives from the train loss; best.pt/early stop by val AP; temporal pos_weight_img 1.0; encoder 20 epochs, patience 6, mil.r (LSE pooling); temporal_input feats/delta/both (auto = both for T>=2). |
 | 2026-10-27 | Naman Chheda | 78e38e3 | Eval diagnostics: C8 `diagnostics` (ROC-AUC, AP, F1/P/R at 0.5, always-positive F1, p_smoke summaries), `--rescore`, `--plots`; alarm sweep also tries the tuned frame threshold (cfc-T2 never-firing alarm); run_eval no longer skips when the options changed. |
 | 2026-10-27 | Naman Chheda | 4170b5a | Fix CI rule-11 job: after a force-push the old tip is gone, so before..after was an invalid range; it now falls back to the commits the branch adds over the default branch. |
