@@ -251,6 +251,11 @@ def validate_metrics(metrics: Mapping[str, Any] | str | Path) -> None:
         v = alarm[key]
         _check(v is None or 0 <= v <= 1, "C8", f"alarm.{key} must be in [0, 1]")
     _check(_num_or_none(metrics["cloud_fa_rate"]), "C8", "cloud_fa_rate must be a number or null")
+    diag = metrics.get("diagnostics")  # optional block, added 2026-10-27 (collapse diagnosis)
+    if diag is not None:
+        for key, v in diag.items():
+            _check(_num_or_none(v) and (v is None or 0 <= v <= 1), "C8",
+                   f"diagnostics.{key} must be a number in [0, 1] or null")
     _check(set(metrics["latency_ms_per_frame"]) == {"cpu", "gpu"}, "C8",
            "latency_ms_per_frame must have keys cpu and gpu")
 

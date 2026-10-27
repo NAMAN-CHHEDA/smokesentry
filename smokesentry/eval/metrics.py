@@ -33,6 +33,36 @@ def f1_score(y: np.ndarray, p: np.ndarray, threshold: float) -> float:
     return binary_metrics(y, p, threshold)["f1"]
 
 
+def ranking_metrics(y: np.ndarray, p: np.ndarray) -> dict[str, float | None]:
+    """Threshold-free frame metrics: ROC-AUC and average precision (None if only one class)."""
+    from sklearn.metrics import average_precision_score, roc_auc_score
+
+    y = np.asarray(y).astype(int)
+    p = np.asarray(p, dtype=np.float64)
+    if y.min() == y.max():
+        return {"roc_auc": None, "average_precision": None}
+    return {"roc_auc": float(roc_auc_score(y, p)),
+            "average_precision": float(average_precision_score(y, p))}
+
+
+def always_positive_f1(y: np.ndarray) -> float:
+    """F1 of calling every frame positive: 2p / (1 + p) with p the positive share."""
+    p = float(np.mean(np.asarray(y).astype(bool)))
+    return 2 * p / (1 + p) if p > 0 else 0.0
+
+
+def score_summary(p: np.ndarray, offsets: np.ndarray) -> dict[str, float | None]:
+    """Mean p before vs after ignition (offset < 0 / >= 0) and min/median/max of p."""
+    p = np.asarray(p, dtype=np.float64)
+    pre, post = p[np.asarray(offsets) < 0], p[np.asarray(offsets) >= 0]
+    return {
+        "p_smoke_mean_pre_ignition": float(pre.mean()) if len(pre) else None,
+        "p_smoke_mean_post_ignition": float(post.mean()) if len(post) else None,
+        "p_smoke_min": float(p.min()), "p_smoke_median": float(np.median(p)),
+        "p_smoke_max": float(p.max()),
+    }
+
+
 def threshold_grid(start: float, stop: float, step: float) -> np.ndarray:
     """Inclusive grid rounded to avoid float drift, e.g. 0.30, 0.35, ..., 0.90."""
     n = int(round((stop - start) / step)) + 1
