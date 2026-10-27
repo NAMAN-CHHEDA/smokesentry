@@ -8,6 +8,7 @@ d: 128
 use_dt_feature: true        # fairness rule: every temporal model sees dt as a feature
 cfc_timespans: true         # CfC also integrates over dt
 dt_clip_min: 10.0
+temporal_input: auto        # feats | delta | both | auto (= both when T >= 2, else feats)
 run_tag: null               # e.g. nots / nodt / mean for E3-E4 ablations; goes into run_id
 
 seed: 0
@@ -16,9 +17,12 @@ lr: 1.0e-3
 weight_decay: 1.0e-2
 grad_clip: 1.0
 batch_size: 64
-patience: 5                 # early stop on val F1
+patience: 5                 # early stop on select_metric
+select_metric: ap           # val average precision picks best.pt (f1 = F1 at val_threshold)
 val_threshold: 0.5
-pos_weight_img: 5
+labels:
+  min_pos_offset_s: 180     # positives earlier than this are left out of the training loss
+pos_weight_img: 1.0         # was 5; splits are ~50% positive, so 5 pushed toward always-positive
 pos_weight_tile: 40
 tile_loss_weight: 1.0
 num_workers: 0

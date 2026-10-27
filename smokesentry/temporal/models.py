@@ -15,17 +15,42 @@ from smokesentry.data.tiling import N_TILES
 
 TEMPORAL_KINDS = ("none", "lstm", "gru", "cfc")
 AGGREGATOR_KINDS = ("transformer", "mean", "max")
+TEMPORAL_INPUTS = ("feats", "delta", "both")
+
+
+def frame_deltas(x: torch.Tensor) -> torch.Tensor:
+    """x [B, T, 45, D] -> feats_t - feats_{t-1} along T, zero at the first step. Same shape."""
+    return torch.cat([torch.zeros_like(x[:, :1]), x[:, 1:] - x[:, :-1]], dim=1)
+
+
+def resolve_temporal_input(value: str | None, T: int) -> str:
+    """'auto' (or None) -> 'both' when T >= 2, else 'feats' (a T = 1 delta is always zero)."""
+    if value in (None, "auto"):
+        return "both" if int(T) >= 2 else "feats"
+    if value not in TEMPORAL_INPUTS:
+        raise ValueError(f"temporal_input must be one of {TEMPORAL_INPUTS} or auto, got {value}")
+    return value
 
 
 class TileTemporal(nn.Module):
-    """One shared sequence model applied to each tile's last T feature vectors."""
+    """One shared sequence model applied to each tile's last T feature vectors.
+
+    temporal_input: "feats" (the cached features), "delta" (feats_t - feats_{t-1}, zero at the
+    first step) or "both" (concatenated), each LayerNorm-ed separately.
+    """
 
     def __init__(self, d_in: int, d: int = 128, kind: str = "lstm",
-                 use_dt_feature: bool = True, cfc_timespans: bool = True) -> None:
+                 use_dt_feature: bool = True, cfc_timespans: bool = True,
+                 temporal_input: str = "feats") -> None:
         super().__init__()
+        if temporal_input not in TEMPORAL_INPUTS:
+            raise ValueError(temporal_input)
         self.kind, self.use_dt, self.cfc_ts = kind, use_dt_feature, cfc_timespans
+        self.temporal_input = temporal_input
         self.norm = nn.LayerNorm(d_in)
-        self.proj = nn.Sequential(nn.Linear(d_in + int(use_dt_feature), d), nn.GELU())
+        self.norm_delta = nn.LayerNorm(d_in) if temporal_input != "feats" else None
+        d_feat = d_in * (2 if temporal_input == "both" else 1)
+        self.proj = nn.Sequential(nn.Linear(d_feat + int(use_dt_feature), d), nn.GELU())
         if kind == "lstm":
             self.rnn = nn.LSTM(d, d, batch_first=True)
         elif kind == "gru":
@@ -39,8 +64,15 @@ class TileTemporal(nn.Module):
 
     def forward(self, x: torch.Tensor, dt: torch.Tensor) -> torch.Tensor:
         """x [B, T, 45, D], dt [B, T] in minutes  ->  [B, 45, d]."""
-        B, T, N, D = x.shape
-        z = self.norm(x).permute(0, 2, 1, 3).reshape(B * N, T, D)
+        B, T, N, _ = x.shape
+        if self.temporal_input == "feats":
+            z = self.norm(x)
+        elif self.temporal_input == "delta":
+            z = self.norm_delta(frame_deltas(x))
+        else:
+            z = torch.cat([self.norm(x), self.norm_delta(frame_deltas(x))], dim=-1)
+        D = z.shape[-1]
+        z = z.permute(0, 2, 1, 3).reshape(B * N, T, D)
         dtt = dt.repeat_interleave(N, dim=0)                 # [B*45, T], same order as z
         if self.use_dt:
             z = torch.cat([z, dtt.unsqueeze(-1)], dim=-1)
@@ -110,7 +142,9 @@ class SmokeSentryHead(nn.Module):
 
 def build_head(cfg, d_in: int) -> SmokeSentryHead:
     """SmokeSentryHead from a temporal config (keys temporal, aggregator, d, use_dt_feature,
-    cfc_timespans)."""
+    cfc_timespans, temporal_input). Configs saved before temporal_input existed mean "feats"."""
     return SmokeSentryHead(d_in, cfg.temporal, cfg.aggregator, cfg.d,
                            use_dt_feature=bool(cfg.use_dt_feature),
-                           cfc_timespans=bool(cfg.cfc_timespans))
+                           cfc_timespans=bool(cfg.cfc_timespans),
+                           temporal_input=resolve_temporal_input(
+                               cfg.get("temporal_input", "feats"), int(cfg.T)))

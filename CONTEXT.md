@@ -1,5 +1,5 @@
 # SmokeSentry — Project Context
-_Last updated: 2026-10-27 14:40 PT (Naman Chheda) — commit 4170b5a_
+_Last updated: 2026-10-27 14:40 PT (Naman Chheda) — commit 78e38e3_
 
 <!--
 How to update (AGENTS.md rule 11): every commit that changes anything outside this file must also
@@ -87,7 +87,8 @@ rebased commit, listed under the PR's Commits tab.
 
 | Date | Author | Commit | What changed |
 |---|---|---|---|
-| 2026-10-27 | Naman Chheda | pending | Eval diagnostics: C8 `diagnostics` (ROC-AUC, AP, F1/P/R at 0.5, always-positive F1, p_smoke summaries), `--rescore`, `--plots`; alarm sweep also tries the tuned frame threshold (cfc-T2 never-firing alarm); run_eval no longer skips when the options changed. |
+| 2026-10-27 | Naman Chheda | pending | Training fixes (config flags): labels.min_pos_offset_s=180 drops early positives from the train loss; best.pt/early stop by val AP; temporal pos_weight_img 1.0; encoder 20 epochs, patience 6, mil.r (LSE pooling); temporal_input feats/delta/both (auto = both for T>=2). |
+| 2026-10-27 | Naman Chheda | 78e38e3 | Eval diagnostics: C8 `diagnostics` (ROC-AUC, AP, F1/P/R at 0.5, always-positive F1, p_smoke summaries), `--rescore`, `--plots`; alarm sweep also tries the tuned frame threshold (cfc-T2 never-firing alarm); run_eval no longer skips when the options changed. |
 | 2026-10-27 | Naman Chheda | 4170b5a | Fix CI rule-11 job: after a force-push the old tip is gone, so before..after was an invalid range; it now falls back to the commits the branch adds over the default branch. |
 | 2026-10-27 | Naman Chheda | e982b9c | Added docs/data_stats.md (split counts and per-split frame stats copied exactly from FOR THE REPORT; source: the GPU machine's index/stats.json). docs/data_notes.md answers the D-0 questions and lists the HPWREN quirks. |
 | 2026-10-27 | Naman Chheda | f025009 | CONTEXT.md after the rebase on main: GPU machine login/IP and absolute paths removed; main's smoke-test and Ayush's real-data entries merged; Current state rewritten; stale CI line removed; always-positive val issue logged. |
