@@ -4,7 +4,7 @@ Owner: Ayush (task AG-0). Companion to `docs/SYSTEM_DESIGN.html` sections 4 and 
 
 ## D-0 open questions (design doc section 4.8)
 
-These block real tile labels. Resolve them before Manav trains on real data.
+The original questions are kept for the record; the answers follow them.
 
 1. **Where are the FIgLib masks and boxes, and in what format?**
    Look in SmokeyNet's code repository
@@ -24,9 +24,58 @@ These block real tile labels. Resolve them before Manav trains on real data.
    only a header) from SmokeyNet's published split (gitlab.nrp-nautilus.io/-/snippets/63). Then
    choose the 10-fire check set from the 144 annotated training fires with seed 255.
 
-Answers:
+### Answers (2026-10-26, from the real-data work on `ag/real-data`, merged in PR #1)
 
-- (fill in as resolved, with links)
+1. **Masks and boxes.**
+   - **No masks.** FIgLib smoke masks are not public, so there are no tile labels from masks.
+     The encoder is trained with weak supervision (MIL): image labels, with the frame score taken
+     from the tiles. Run it with `encoder.train ... supervision=mil`. This is fallback 3, and it
+     is logged in CONTEXT.md's Decisions log.
+   - **Boxes for 9 fires.** HPWREN publishes bounding boxes ("HPWREN-BB") for 9 fires, all from
+     2016, as CSV and as VOC xml.
+     - The CSV files are readable and are the boxes we use (`smokesentry/data/boxes.py`).
+     - The VOC index is public, but the VOC xml files return HTTP 403.
+   - The index URLs are in `configs/data.yaml` (`labels_csv_index`, `labels_voc_index`).
+2. **Label at offset 0.** Not confirmed against SmokeyNet's code. We keep
+   `label = 1 if offset_s >= 0`.
+3. **Newer fires.** Yes. Sequences from 2022 onward are `test2`: 193 sequences, 192 indexed.
+   They are never trained or tuned on. Fires from late 2021 are not test2; they go through the
+   normal 60/20/20 split.
+4. **Split file and check set.**
+   - **No SmokeyNet list.** SmokeyNet's published split (gitlab snippet 63) was not reachable,
+     so we made our own fire-level split with `python -m smokesentry.data.make_split`. It is
+     committed as `data/splits/figlib_split_v1.csv`: 526 sequences (train 177, val 64, test 57,
+     check 9, test2 193, omitted 26).
+   - **The rule:**
+     - `-m` cameras and names without a year → omitted;
+     - fires with public HPWREN-BB boxes, with all their cameras → **check** (9 sequences,
+       never trained on);
+     - 2022 and later → **test2**;
+     - every other fire → train / val / test at 60 / 20 / 20, by SHA-256 of the fire key with
+       seed 255. All cameras of one fire share a split.
+   - **How it departs from the design doc:** the doc's check set had 10 fires, and its split
+     came from SmokeyNet's list. Both are deviations to state in the report. Counts and frame
+     statistics are in `docs/data_stats.md`.
+
+### HPWREN quirks found while downloading and indexing
+
+- **Unquoted links.** The Tar index and the label indexes use unquoted `href=` links, so the
+  original folder crawler listed nothing. `download_figlib.py` now reads the Tar index
+  (`source: tar` in `configs/data.yaml`).
+- **403s.** Label directories return 403 unless the URL ends in `index.html`, and the VOC xml
+  files return 403. The downloader does not retry 4xx errors.
+- **One bad tarball.** `20250123_GilmanFire_tdllns-mobo-c.tgz` came back as 150 bytes and does
+  not extract. One bad tarball no longer aborts the download.
+- **Frames without offsets.** `20200831_FIRE_wc-n-mobo-c` (train) names its frames
+  `epoch.jpg`, so its 180 frames are left out of the index.
+- **`%%2B` for `+`.** Two 2025 sequences encode `+` as `%%2B`, and the index decodes it.
+  `20250801_BernardoFire_bl-n-mobo-c` and `20250804_CoolFire_bi-w-mobo-c` (both test2) store
+  some offsets both ways; the plain name is kept.
+- **An unreadable JPEG.** At least one extracted JPEG cannot be opened
+  (`20231110.112257-Border36Fire-om-w-mobo-c/1699646403_+02226.jpg`); the index skips such
+  files.
+- **D-Fire's link.** D-Fire's author OneDrive link returns 403, so the images come from the
+  Hugging Face mirror `hanvithSai/gavin-dfire-raw`.
 
 ## Assumptions
 
@@ -40,7 +89,8 @@ Choices made where the design doc was silent or ambiguous. Change any of them th
   `run_eval`, `predict` and the app take the run folder path itself.
 - Fires that are in `raw/figlib/` but missing from the split CSV get split `omitted`, with a
   warning.
-- `has_mask` and `has_box` are `False` for real data until D-0 is resolved.
+- `has_mask` is always `False` for real data (masks are not public). `has_box` is `True` for
+  frames with a public HPWREN-BB CSV box (`build_index` reads them through `data/boxes.py`).
 
 ### Tiling constants
 

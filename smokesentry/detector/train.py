@@ -56,39 +56,104 @@ def build_smoke_dataset(root: str | Path | None, n_images: int) -> Path:
                             out / "smoke_data.yaml", out)
 
 
-def train_stage(cfg: DictConfig, data_root: str | Path | None = None,
-                runs_root: str | Path | None = None, smoke_test: bool = False) -> Path:
-    """Run one Ultralytics training stage; returns runs/{run_name}-s{seed}."""
-    from ultralytics import YOLO  # heavy import, only when training
+def _detection_metrics(model, metrics) -> dict:
+    """Overall mAP50 plus per-class numbers, whatever this Ultralytics build exposes."""
+    blob: dict = {}
+    results = getattr(metrics, "results_dict", None)
+    if isinstance(results, dict):
+        blob["results"] = {k: float(v) for k, v in results.items()}
+    box = getattr(metrics, "box", None)
+    if box is not None and hasattr(box, "map50"):
+        blob["map50"] = float(box.map50)
+    per_class = {}
+    if box is not None and hasattr(box, "class_result"):
+        for index, name in (getattr(model, "names", {}) or {}).items():
+            try:
+                precision, recall, ap50, ap = box.class_result(int(index))
+            except (AttributeError, IndexError, TypeError, ValueError):
+                continue
+            per_class[str(name)] = {
+                "precision": float(precision), "recall": float(recall),
+                "map50": float(ap50), "map": float(ap),
+            }
+    if per_class:
+        blob["per_class"] = per_class
+    return blob
 
+
+def _same_epoch_budget(run: Path, epochs: int) -> bool:
+    """True when Ultralytics args.yaml in this folder was trained for the same epoch count."""
+    args_yaml = Path(run) / "args.yaml"
+    if not args_yaml.is_file():
+        return False
+    saved = OmegaConf.load(args_yaml)
+    return int(saved.get("epochs", -1)) == int(epochs)
+
+
+def train_stage(cfg: DictConfig, data_root: str | Path | None = None,
+                runs_root: str | Path | None = None, smoke_test: bool = False,
+                force: bool = False) -> Path:
+    """Run one Ultralytics training stage; returns runs/{run_name}-s{seed}.
+
+    A real run with DONE and smokesentry_meta.json is not trained again. TRAIN_DONE without
+    DONE means validation was interrupted, so only the test eval is repeated. last.pt without
+    TRAIN_DONE is resumed.
+    """
     seed_everything(int(cfg.seed))
     runs = paths.runs_dir(runs_root).resolve()
     name = f"{cfg.run_name}-s{cfg.seed}" + ("-smoke" if smoke_test else "")
+    run = runs / name
+    meta_path = run / "smokesentry_meta.json"
+    weights = run / "weights" / "best.pt"
+    if (not smoke_test and not force and (run / "DONE").is_file() and meta_path.is_file()
+            and weights.is_file()):
+        print(f"detector already finished: {run}")
+        return run
+
+    from ultralytics import YOLO  # heavy import, only when training
+
     if smoke_test:
         st = cfg.smoke_test
         data_yaml = build_smoke_dataset(data_root, int(st.n_images))
         model = YOLO(str(st.model))
-        kwargs = dict(epochs=int(st.epochs), imgsz=int(st.imgsz), batch=int(st.batch),
-                      workers=0, plots=False, amp=False, device="cpu")
+        model.train(data=str(data_yaml), seed=int(cfg.seed), project=str(runs), name=name,
+                    exist_ok=True, epochs=int(st.epochs), imgsz=int(st.imgsz), batch=int(st.batch),
+                    workers=0, plots=False, amp=False, device="cpu")
     else:
         data_yaml = paths.yolo_dir(cfg.dataset, data_root) / f"{cfg.dataset}_data.yaml"
         if not data_yaml.is_file():
             raise FileNotFoundError(f"{data_yaml} missing: run prepare_dfire / figlib_to_yolo")
-        model = YOLO(str(cfg.model))
-        kwargs = dict(epochs=int(cfg.epochs), imgsz=int(cfg.imgsz), batch=int(cfg.batch),
-                      patience=int(cfg.patience))
-        if cfg.lr0 is not None:
-            kwargs["lr0"] = float(cfg.lr0)
-    model.train(data=str(data_yaml), seed=int(cfg.seed), project=str(runs), name=name,
-                exist_ok=True, **kwargs)
-    run = runs / name
+        train_done = run / "TRAIN_DONE"
+        last = run / "weights" / "last.pt"
+        best = run / "weights" / "best.pt"
+        if not force and train_done.is_file() and best.is_file():
+            print(f"detector weights already trained, evaluating: {run}")
+            model = YOLO(str(best))
+        elif not force and last.is_file() and _same_epoch_budget(run, int(cfg.epochs)):
+            print(f"resuming detector: {run}")
+            model = YOLO(str(last))
+            model.train(resume=True)
+            train_done.write_text(now_utc_iso() + "\n", encoding="utf-8")
+        else:
+            model = YOLO(str(cfg.model))
+            kwargs = dict(epochs=int(cfg.epochs), imgsz=int(cfg.imgsz), batch=int(cfg.batch),
+                          patience=int(cfg.patience))
+            if cfg.get("workers") is not None:
+                kwargs["workers"] = int(cfg.workers)
+            if cfg.lr0 is not None:
+                kwargs["lr0"] = float(cfg.lr0)
+            model.train(data=str(data_yaml), seed=int(cfg.seed), project=str(runs), name=name,
+                        exist_ok=True, **kwargs)
+            train_done.write_text(now_utc_iso() + "\n", encoding="utf-8")
     meta = {"config": OmegaConf.to_container(cfg, resolve=True), "smoke_test": smoke_test,
             "data_yaml": str(data_yaml), "git_commit": get_git_commit(),
             "created_utc": now_utc_iso()}
     if cfg.get("eval_split") and not smoke_test:
         metrics = model.val(data=str(data_yaml), split=str(cfg.eval_split))
-        meta[f"val_{cfg.eval_split}"] = {k: float(v) for k, v in metrics.results_dict.items()}
-    (run / "smokesentry_meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+        meta[f"val_{cfg.eval_split}"] = _detection_metrics(model, metrics)
+    meta_path.write_text(json.dumps(meta, indent=2), encoding="utf-8")
+    if not smoke_test:
+        (run / "DONE").write_text(now_utc_iso() + "\n", encoding="utf-8")
     return run
 
 
@@ -99,12 +164,13 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--data-root", type=Path, default=None)
     ap.add_argument("--runs-root", type=Path, default=None, help="default: <repo>/runs")
     ap.add_argument("--smoke-test", action="store_true")
+    ap.add_argument("--force", action="store_true", help="train again even if DONE exists")
     args, overrides = ap.parse_known_args(argv)
     bad = [o for o in overrides if "=" not in o]
     if bad:
         ap.error(f"unrecognized arguments: {bad} (overrides must be key=value)")
     run = train_stage(load_config(args.config, overrides), args.data_root, args.runs_root,
-                      args.smoke_test)
+                      args.smoke_test, args.force)
     print(f"run saved to {run}")
 
 

@@ -73,7 +73,14 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--split", required=True, choices=["train", "check", "val", "test", "test2"])
     ap.add_argument("--data-root", type=Path, default=None)
     ap.add_argument("--batch-size", type=int, default=256)
+    ap.add_argument("--force", action="store_true", help="rewrite predictions that already exist")
     args = ap.parse_args(argv)
+    out = paths.preds_path(args.run, args.split)
+    best = args.run / "best.pt"
+    fresh = best.is_file() and out.is_file() and out.stat().st_mtime >= best.stat().st_mtime
+    if fresh and not args.force:
+        print(f"predictions already exist: {out}")
+        return
     df = predict_split(args.run, args.split, args.data_root, args.batch_size)
     out = write_preds(df, args.run, args.split, args.data_root)
     print(f"wrote {out}: {len(df)} frames, {df['fire_id'].nunique()} fires, "

@@ -7,10 +7,12 @@ import random
 import subprocess
 import time
 from datetime import UTC, datetime
+from pathlib import Path
 from types import TracebackType
 
 import numpy as np
 import torch
+from omegaconf import OmegaConf
 
 from smokesentry.paths import REPO_ROOT
 
@@ -44,6 +46,46 @@ def now_utc_iso() -> str:
 def today_yyyymmdd() -> str:
     """Current UTC date as yyyymmdd, used in run ids."""
     return datetime.now(UTC).strftime("%Y%m%d")
+
+
+def mark_done(run: Path, note: str = "") -> None:
+    """Stamp runs/{id}/DONE so a later launch of the same training skips it."""
+    Path(run, "DONE").write_text((note or now_utc_iso()) + "\n", encoding="utf-8")
+
+
+def training_run(runs_root: Path, run_id: str, prefix: str, expect: dict[str, str],
+                 force: bool = False) -> tuple[Path, str]:
+    """Return (directory, mode) with mode 'skip', 'resume', or 'new'.
+
+    skip: DONE and best.pt, and config.yaml matches expect (smoke tests are ignored).
+    resume: last.pt and a matching config, so an interrupted epoch is continued.
+    new: runs_root/run_id. force always starts that directory over.
+    """
+    runs_root = Path(runs_root)
+    fresh = runs_root / run_id
+    if force or not runs_root.is_dir():
+        return fresh, "new"
+    matches: list[Path] = []
+    for path in runs_root.iterdir():
+        cfg_path = path / "config.yaml"
+        if not path.is_dir() or not path.name.startswith(prefix) or not cfg_path.is_file():
+            continue
+        cfg = OmegaConf.load(cfg_path)
+        if bool(cfg.get("smoke_test")):
+            continue
+        if any(str(cfg.get(key)) != str(value) for key, value in expect.items()):
+            continue
+        matches.append(path)
+    matches.sort(key=lambda item: item.name)
+    for path in reversed(matches):
+        if (path / "DONE").is_file() and (path / "best.pt").is_file():
+            print(f"already finished: {path}")
+            return path, "skip"
+    for path in reversed(matches):
+        if (path / "last.pt").is_file():
+            print(f"resuming: {path}")
+            return path, "resume"
+    return fresh, "new"
 
 
 class Timer:

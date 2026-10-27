@@ -108,10 +108,17 @@ def tune_on_val(run: Path, cfg, baseline_run: Path | None = None) -> dict:
 
 def run_eval(run: str | Path, split: str, *, threshold: float | None = None,
              theta: float | None = None, k: int | None = None, tune: bool = False,
-             baseline_run: str | Path | None = None, data_root: str | Path | None = None) -> Path:
+             baseline_run: str | Path | None = None, data_root: str | Path | None = None,
+             force: bool = False) -> Path:
     """Score runs/{run_id}/preds_{split}.parquet and write metrics_{split}.json (C8)."""
     cfg = OmegaConf.load(paths.configs_dir() / "eval.yaml")
     run = Path(run)
+    existing = paths.metrics_path(run, split)
+    preds_file = paths.preds_path(run, split)
+    if (not force and existing.is_file() and preds_file.is_file()
+            and existing.stat().st_mtime >= preds_file.stat().st_mtime):
+        print(f"metrics already current: {existing}")
+        return existing
     preds = pd.read_parquet(paths.preds_path(run, split))
     frames = None
     try:
@@ -149,10 +156,11 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--baseline-run", type=Path, default=None,
                     help="single-frame baseline run whose val FA rate caps the alarm sweep")
     ap.add_argument("--data-root", type=Path, default=None)
+    ap.add_argument("--force", action="store_true", help="recompute metrics even if current")
     args = ap.parse_args(argv)
     out = run_eval(args.run, args.split, threshold=args.threshold, theta=args.theta, k=args.k,
                    tune=args.tune_on_val, baseline_run=args.baseline_run,
-                   data_root=args.data_root)
+                   data_root=args.data_root, force=args.force)
     print(out.read_text(encoding="utf-8"))
     print(f"wrote {out}")
 

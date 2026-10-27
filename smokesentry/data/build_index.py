@@ -7,23 +7,33 @@ python -m smokesentry.data.build_index [--data-root DIR]
 from __future__ import annotations
 
 import argparse
+import hashlib
 import re
 import warnings
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from PIL import Image
+from PIL import Image, UnidentifiedImageError
 
 from smokesentry import paths
 from smokesentry.contracts import validate_frame_index
+from smokesentry.data.boxes import boxed_frames
 
 FNAME_RE = re.compile(r"^(?P<epoch>\d+)_(?P<offset>[+-]?\d+)\.jpg$")
 
 
+def normalize_figlib_name(name: str) -> str:
+    """Turn URL-encoded plus and minus signs back into + and -."""
+    for token, sign in (("%%2B", "+"), ("%%2b", "+"), ("%2B", "+"), ("%2b", "+"),
+                        ("%%2D", "-"), ("%%2d", "-"), ("%2D", "-"), ("%2d", "-")):
+        name = name.replace(token, sign)
+    return name
+
+
 def parse_frame(path: Path) -> dict:
     """Parse {fire_id}/{epoch_s}_{offset_s}.jpg (section 4.2 reference parser)."""
-    m = FNAME_RE.match(path.name)
+    m = FNAME_RE.match(normalize_figlib_name(path.name))
     if m is None:
         raise ValueError(f"Unexpected FIgLib filename: {path.name}")
     fire_id = path.parent.name
@@ -79,21 +89,40 @@ def build_index(raw_dir: Path, split_csv: Path) -> pd.DataFrame:
     raw_dir = Path(raw_dir)
     root = raw_dir.parents[1]
     split_of = read_split_csv(Path(split_csv))
+    boxed = boxed_frames(root)
     rows = []
+    skipped = 0
     for fire_dir in sorted(p for p in raw_dir.iterdir() if p.is_dir()):
         for jpg in sorted(fire_dir.glob("*.jpg")):
-            rec = parse_frame(jpg)
-            with Image.open(jpg) as im:
-                w, h = im.size
+            try:
+                rec = parse_frame(jpg)
+            except ValueError:
+                skipped += 1
+                continue
+            try:
+                with Image.open(jpg) as im:
+                    w, h = im.size
+            except (UnidentifiedImageError, OSError):
+                skipped += 1
+                continue
             rec.update(
                 raw_path=jpg.relative_to(root).as_posix(), orig_h=h, orig_w=w,
-                # TODO(D-0): set from the FIgLib annotations once their location/format is known.
-                has_mask=False, has_box=False,
+                has_mask=False, has_box=(rec["fire_id"], rec["offset_s"]) in boxed,
             )
             rows.append(rec)
     if not rows:
         raise FileNotFoundError(f"no FIgLib frames found under {raw_dir}")
     df = pd.DataFrame(rows)
+    # A few tarballs store the same offset twice, once with '+' and once with '%%2B'.
+    prefer_plain = df["raw_path"].str.contains("%").astype("int8")
+    df = df.assign(_prefer=prefer_plain).sort_values(
+        ["fire_id", "offset_s", "_prefer"], kind="stable")
+    before = len(df)
+    df = df.drop_duplicates(["fire_id", "offset_s"], keep="first").drop(columns="_prefer")
+    skipped += before - len(df)
+    if skipped:
+        warnings.warn(f"skipped {skipped} unreadable, oddly named, or duplicate frames",
+                      stacklevel=2)
     unknown = sorted(set(df["fire_id"]) - set(split_of))
     if unknown:
         warnings.warn(f"{len(unknown)} fires not in {split_csv}; marked 'omitted'", stacklevel=2)
@@ -119,13 +148,42 @@ def write_frame_index(df: pd.DataFrame, root: str | Path | None = None) -> Path:
     return out
 
 
+def index_stamp(root: str | Path | None = None, split_csv: Path | None = None) -> str:
+    """Jpeg count, label-csv count, and a hash of the split file."""
+    raw = paths.raw_figlib_dir(root)
+    csv_dir = raw.parent / "figlib_labels" / "csv"
+    n_jpg = sum(1 for _ in raw.glob("*/*.jpg")) if raw.is_dir() else 0
+    label_hash = hashlib.sha256()
+    n_csv = 0
+    if csv_dir.is_dir():
+        for path in sorted(csv_dir.glob("*.csv")):
+            n_csv += 1
+            label_hash.update(path.name.encode())
+            label_hash.update(path.read_bytes())
+    split_path = Path(split_csv) if split_csv is not None else paths.figlib_split_file()
+    if split_path.is_file():
+        digest = hashlib.sha256(split_path.read_bytes()).hexdigest()[:12]
+    else:
+        digest = "none"
+    return f"{n_jpg} {n_csv} {digest} {label_hash.hexdigest()[:12]}"
+
+
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--data-root", type=Path, default=None)
     ap.add_argument("--split-csv", type=Path, default=paths.figlib_split_file())
+    ap.add_argument("--force", action="store_true", help="rebuild even if the stamp matches")
     args = ap.parse_args(argv)
+    stamp_path = paths.index_dir(args.data_root) / "frames.stamp"
+    stamp = index_stamp(args.data_root, args.split_csv)
+    out = paths.frame_index_path(args.data_root)
+    fresh = stamp_path.is_file() and stamp_path.read_text(encoding="utf-8").strip() == stamp
+    if out.is_file() and fresh and not args.force:
+        print(f"frame index up to date ({stamp} jpgs,label-csvs): {out}")
+        return
     df = build_index(paths.raw_figlib_dir(args.data_root), args.split_csv)
     out = write_frame_index(df, args.data_root)
+    stamp_path.write_text(stamp + "\n", encoding="utf-8")
     counts = df.groupby("split")["fire_id"].nunique().to_dict()
     print(f"wrote {out}: {len(df)} frames, fires per split {counts}, "
           f"positive share {np.mean(df['label']):.3f}")

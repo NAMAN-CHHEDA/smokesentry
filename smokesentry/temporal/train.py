@@ -28,7 +28,14 @@ from smokesentry.contracts import validate_feature_meta
 from smokesentry.eval.metrics import f1_score
 from smokesentry.temporal.models import SmokeSentryHead, build_head
 from smokesentry.temporal.windows import TemporalWindowDataset, fire_files_for_split
-from smokesentry.utils import get_git_commit, now_utc_iso, seed_everything, today_yyyymmdd
+from smokesentry.utils import (
+    get_git_commit,
+    mark_done,
+    now_utc_iso,
+    seed_everything,
+    today_yyyymmdd,
+    training_run,
+)
 
 LOG_FIELDS = ["epoch", "train_loss", "val_loss", "val_f1", "lr", "seconds"]
 
@@ -95,13 +102,34 @@ def evaluate(model: SmokeSentryHead, loader: DataLoader, cfg: DictConfig, device
     return float(np.mean(losses)), f1_score(y, p, float(cfg.val_threshold))
 
 
+def _save_last(path: Path, payload: dict) -> None:
+    partial = path.with_name("_last.partial")
+    torch.save(payload, partial)
+    partial.replace(path)
+
+
 def train(cfg: DictConfig, data_root: str | Path | None = None,
-          runs_root: str | Path | None = None, smoke_test: bool = False) -> Path:
-    """Train one temporal head; returns the run folder."""
+          runs_root: str | Path | None = None, smoke_test: bool = False,
+          force: bool = False) -> Path:
+    """Train one temporal head; returns the run folder. Skips or resumes a matching real run."""
     if smoke_test:
         cfg.epochs = cfg.smoke_test.epochs
     max_batches = int(cfg.smoke_test.max_batches) if smoke_test else None
     seed_everything(int(cfg.seed))
+    run_id = make_run_id(cfg)
+    tag = f"-{cfg.run_tag}" if cfg.get("run_tag") else ""
+    prefix = f"temporal-{cfg.temporal}-{cfg.encoder_id}-T{cfg.T}{tag}-s{cfg.seed}-"
+    if smoke_test:
+        run, mode = paths.run_dir(run_id, runs_root), "new"
+    else:
+        run, mode = training_run(paths.runs_dir(runs_root), run_id, prefix, {
+            "temporal": str(cfg.temporal), "encoder_id": str(cfg.encoder_id),
+            "T": str(int(cfg.T)), "seed": str(int(cfg.seed)), "epochs": str(int(cfg.epochs)),
+            "aggregator": str(cfg.aggregator), "d": str(int(cfg.d)),
+            "lr": f"{float(cfg.lr):.8g}",
+        }, force)
+        if mode == "skip":
+            return run
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
     meta_path = paths.feature_meta_path(cfg.encoder_id, data_root)
@@ -121,23 +149,34 @@ def train(cfg: DictConfig, data_root: str | Path | None = None,
                             weight_decay=float(cfg.weight_decay))
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=int(cfg.epochs))
 
-    run_id = make_run_id(cfg)
-    run = paths.run_dir(run_id, runs_root)
-    if (run / "best.pt").exists():
-        print(f"WARNING: overwriting existing run {run} (set run_tag=... to keep both)")
+    run_id = run.name
     run.mkdir(parents=True, exist_ok=True)
-    resolved = OmegaConf.to_container(cfg, resolve=True)
-    resolved.update(run_id=run_id, D=meta["D"], git_commit=get_git_commit(),
-                    encoder_meta_sha256=hashlib.sha256(meta_path.read_bytes()).hexdigest(),
-                    data_root=str(paths.data_root(data_root)), smoke_test=smoke_test,
-                    created_utc=now_utc_iso())
-    OmegaConf.save(OmegaConf.create(resolved), run / "config.yaml")
+    if mode == "new":
+        (run / "DONE").unlink(missing_ok=True)
+        resolved = OmegaConf.to_container(cfg, resolve=True)
+        resolved["lr"] = f"{float(cfg.lr):.8g}"
+        resolved.update(run_id=run_id, D=meta["D"], git_commit=get_git_commit(),
+                        encoder_meta_sha256=hashlib.sha256(meta_path.read_bytes()).hexdigest(),
+                        data_root=str(paths.data_root(data_root)), smoke_test=smoke_test,
+                        created_utc=now_utc_iso())
+        OmegaConf.save(OmegaConf.create(resolved), run / "config.yaml")
+    else:
+        resolved = OmegaConf.to_container(OmegaConf.load(run / "config.yaml"), resolve=True)
 
-    best_f1, bad_epochs = -math.inf, 0
-    with open(run / "train_log.csv", "w", newline="", encoding="utf-8") as fh:
+    best_f1, bad_epochs, start_epoch = -math.inf, 0, 1
+    if mode == "resume":
+        ckpt = torch.load(run / "last.pt", map_location=device, weights_only=False)
+        model.load_state_dict(ckpt["state_dict"])
+        opt.load_state_dict(ckpt["optimizer"])
+        sched.load_state_dict(ckpt["scheduler"])
+        start_epoch = int(ckpt["epoch"]) + 1
+        best_f1, bad_epochs = float(ckpt["best_f1"]), int(ckpt["bad"])
+    fresh_log = mode != "resume" or not (run / "train_log.csv").is_file()
+    with open(run / "train_log.csv", "w" if fresh_log else "a", newline="", encoding="utf-8") as fh:
         log = csv.DictWriter(fh, fieldnames=LOG_FIELDS)
-        log.writeheader()
-        for epoch in range(1, int(cfg.epochs) + 1):
+        if fresh_log:
+            log.writeheader()
+        for epoch in range(start_epoch, int(cfg.epochs) + 1):
             t0 = time.perf_counter()
             model.train()
             losses = []
@@ -167,9 +206,16 @@ def train(cfg: DictConfig, data_root: str | Path | None = None,
                             "epoch": epoch, "val_f1": val_f1}, run / "best.pt")
             else:
                 bad_epochs += 1
-                if bad_epochs >= int(cfg.patience):
-                    print(f"early stop at epoch {epoch} (best val F1 {best_f1:.4f})")
-                    break
+            _save_last(run / "last.pt", {
+                "state_dict": model.state_dict(), "optimizer": opt.state_dict(),
+                "scheduler": sched.state_dict(), "epoch": epoch,
+                "best_f1": best_f1, "bad": bad_epochs,
+            })
+            if bad_epochs >= int(cfg.patience):
+                print(f"early stop at epoch {epoch} (best val F1 {best_f1:.4f})")
+                break
+    if not smoke_test and (run / "best.pt").is_file():
+        mark_done(run)
     print(f"run saved to {run}")
     return run
 
@@ -180,11 +226,12 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--data-root", type=Path, default=None)
     ap.add_argument("--runs-root", type=Path, default=None, help="default: <repo>/runs")
     ap.add_argument("--smoke-test", action="store_true", help="2 epochs, a few batches")
+    ap.add_argument("--force", action="store_true", help="train again even if DONE exists")
     args, overrides = ap.parse_known_args(argv)
     bad = [o for o in overrides if "=" not in o]
     if bad:
         ap.error(f"unrecognized arguments: {bad} (overrides must be key=value)")
-    train(load_config(overrides), args.data_root, args.runs_root, args.smoke_test)
+    train(load_config(overrides), args.data_root, args.runs_root, args.smoke_test, args.force)
 
 
 if __name__ == "__main__":

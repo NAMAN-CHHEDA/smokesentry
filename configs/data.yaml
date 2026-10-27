@@ -6,11 +6,23 @@ preprocess:
   num_workers: 4            # multiprocessing workers for resize + crop
 
 download:
+  source: tar               # tar index, or crawl for the old per-folder HTML listing
   base_url: https://hpwren.ucsd.edu/FIgLib/HPWREN-FIgLib-Data/
+  tar_index_url: https://cdn.hpwren.ucsd.edu/HPWREN-FIgLib-Data/Tar/index.html
+  labels_csv_index: https://cdn.hpwren.ucsd.edu/HPWREN-FIgLib-Data/Miscellaneous/Labels/HPWREN-BB/CSV/index.html
+  labels_voc_index: https://cdn.hpwren.ucsd.edu/HPWREN-FIgLib-Data/Miscellaneous/Labels/HPWREN-BB/VOC/index.html
   max_workers: 4            # at most 4 parallel requests (HPWREN etiquette)
   retries: 5
   backoff_s: 2.0            # exponential backoff base
   timeout_s: 60
+
+# Fire-level split. Seed 255 is the project's split seed (design doc, D-Fire val).
+# train_fraction + val_fraction < 1; the rest of the eligible fires are test.
+split:
+  seed: 255
+  train_fraction: 0.60
+  val_fraction: 0.20
+  test2_year: 2022
 
 fake:
   seed: 255
