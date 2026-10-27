@@ -1,5 +1,5 @@
 # SmokeSentry — Project Context
-_Last updated: 2026-10-26 17:52 PT (Ayush Gawai) — commit 699db2d_
+_Last updated: 2026-10-27 14:03 PT (Naman Chheda) — commit 5325c38_
 
 <!--
 How to update (AGENTS.md rule 11): every commit that changes anything outside this file must also
@@ -73,7 +73,8 @@ D-Fire detector (`runs/det-yolo11s-dfire-s0/smokesentry_meta.json`, key `val_tes
 ## Change log
 | Date | Author | Commit | What changed |
 |---|---|---|---|
-| 2026-10-26 | Ayush Gawai | pending | D-Fire test mAP from `smokesentry_meta.json`: overall mAP50 0.7911953026333179, smoke mAP50 0.8510541069394435. Finished 17:34 PT. |
+| 2026-10-27 | Naman Chheda | pending | Notebooks: ruff-clean (imports moved to the top of each cell) and outputs cleared. Pre-commit hook now blocks staged notebooks that contain outputs; python .githooks/pre-commit --strip NB.ipynb clears them. |
+| 2026-10-26 | Ayush Gawai | 5325c38 | D-Fire test mAP from `smokesentry_meta.json`: overall mAP50 0.7911953026333179, smoke mAP50 0.8510541069394435. Finished 17:34 PT. |
 | 2026-10-26 | Ayush Gawai | 699db2d | D-Fire was on epoch 14 of 60 at 14:17 PT. The lab checkout matches this branch. mAP is still not written. |
 | 2026-10-26 | Ayush Gawai | 37b798a | Status for the group: D-Fire training is in progress (17221 train / 4306 test). mAP is still not written. |
 | 2026-10-26 | Ayush Gawai | f9d40fe | Detector train forwards a `workers` override. D-Fire is fetched from the public Hugging Face mirror because the author OneDrive link returns 403. |
