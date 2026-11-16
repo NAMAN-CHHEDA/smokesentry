@@ -165,7 +165,7 @@ def make_steps(skip_pytest: bool) -> list[Callable[[Ctx], None]]:
                 for split in SPLITS:
                     contracts.validate_metrics(paths.metrics_path(ctx.temporal_runs[key], split))
         # the cache written by the smoke encoder is consumable too
-        temporal_run(ctx, ["encoder_id=smoke-mnv3l", "temporal=cfc", "T=2"], splits=("test",))
+        temporal_run(ctx, ["encoder_id=smoke-mnv3l", "temporal=cfc", "T=2"])
         return f"{len(ctx.temporal_runs)} runs x 2 splits, C5 + C8 valid; + cfc T2 on smoke-mnv3l"
 
     @step("d2", "report_tables over all runs", "eval.report_tables --split val|test")
@@ -203,15 +203,18 @@ def make_steps(skip_pytest: bool) -> list[Callable[[Ctx], None]]:
 
     # --- f -----------------------------------------------------------------------------------
     @step("f", "alarm (theta, k) sweep on val with the encoder baseline FA cap",
-          "eval.run_eval --split val|test --tune-on-val --baseline-run <encoder run>")
+          "eval.run_eval --split val --tune-on-val, then --split test with frozen settings")
     def f(ctx: Ctx) -> str:
         from smokesentry.eval import run_eval
 
         run = ctx.temporal_runs["cfc-T4"]
         out = []
         for split in SPLITS:
-            run_main(run_eval.main, ["--data-root", str(ctx.fake), "--run", str(run), "--split",
-                                     split, "--tune-on-val", "--baseline-run", str(ctx.enc_run)])
+            argv = ["--data-root", str(ctx.fake), "--run", str(run), "--split", split,
+                    "--baseline-run", str(ctx.enc_run)]
+            if split == "val":
+                argv.append("--tune-on-val")
+            run_main(run_eval.main, argv)
             m = json.loads(paths.metrics_path(run, split).read_text())
             contracts.validate_metrics(m)
             if m["tuned_on"] != "val":
@@ -358,7 +361,7 @@ def make_steps(skip_pytest: bool) -> list[Callable[[Ctx], None]]:
         outs = []
         for rep in (1, 2):
             run = temporal_run(ctx, ["encoder_id=fake-mnv3l", "temporal=cfc", "T=4", "seed=0"],
-                               splits=("test",), runs_root=ctx.work / f"det{rep}")
+                               runs_root=ctx.work / f"det{rep}")
             m = json.loads(paths.metrics_path(run, "test").read_text())
             for k in ("created_utc", "git_commit"):
                 m.pop(k)

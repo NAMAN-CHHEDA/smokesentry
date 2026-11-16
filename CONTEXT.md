@@ -1,5 +1,5 @@
 # SmokeSentry — Project Context
-_Last updated: 2026-11-16 (Ayush Gawai) — commit 4e2a532_
+_Last updated: 2026-11-16 (Ayush Gawai) — commit 4929dc1_
 
 <!--
 How to update (AGENTS.md rule 11): every commit that changes anything outside this file must also
@@ -88,7 +88,8 @@ rebased commit, listed under the PR's Commits tab.
 
 | Date | Author | Commit | What changed |
 |---|---|---|---|
-| 2026-11-16 | Ayush Gawai | pending | A-3: recorded train/validation linear-probe diagnostics and the below-0.55 decision-rule branch; identified M-3/N-2/N-6 handoffs. |
+| 2026-11-16 | Ayush Gawai | pending | A-9: reuse frozen validation operating points on held-out splits; regression tests and quickstart/smoke-test callers; full CPU checks pass. Final real test evaluation remains gated. |
+| 2026-11-16 | Ayush Gawai | 4929dc1 | A-3: recorded train/validation linear-probe diagnostics and the below-0.55 decision-rule branch; identified M-3/N-2/N-6 handoffs. |
 | 2026-11-16 | Ayush Gawai | 4e2a532 | A-2: rescored all six old validation runs with diagnostics and plots; preserved prior metrics and generated C8-derived summary. |
 | 2026-11-16 | Ayush Gawai | 84e61e2 | A-1: verified C1/C3 and all 524 real feature caches; reconciled 526 split rows versus 524 usable sequences; logged sprint execution checklist and unresolved handoffs. |
 | 2026-10-27 | Naman Chheda | pending | scripts/run_diagnostics.md: GPU-machine steps for Ayush (rescore v1 val runs, linear probe, mnv3l-v2 encoder, temporal T4 heads with temporal_input=both, val eval with plots) and where each number goes in FOR THE REPORT. |
@@ -257,3 +258,9 @@ Source: `runs/probe-mnv3l-v1-20261116/probe_val.json`; train only fit, validatio
 | mean | 0.8919004198395528 | 0.5692629114295495 | 0.559722646609635 |
 
 The max-pool probe is below the sprint rule's 0.55 boundary: features carry weak transferable signal. C1/C3/C4 alignment checks passed. Proceed with the prescribed PR #2 seed-0 encoder retrain; prioritize DINOv2 frozen once M-3 is available. N-6 fallback flags and N-2 sweep launcher are not present in the fetched branches. This is the execution recommendation; no teammate approval or group-chat post is claimed.
+
+## Held-out evaluation safeguard (A-9 code, Nov 16)
+
+`run_eval` now loads the threshold and alarm theta/k from the same run's saved validation C8 for test/test2/check without rerunning validation tuning. Explicit flags override the saved values; without validation C8 all three flags are required. Held-out `--tune-on-val` is rejected. The fake quickstart and end-to-end caller now generate validation metrics before held-out scoring. This fixes the sprint A-9 bare command silently using config defaults. Actual A-9 final scoring is still gated on the final model list and N-3 operating points; no real test C8 was generated.
+
+Verified: `ruff check .` passed; `pytest -q` reported 168 passed in 71.19 s; `python scripts/smoke_test.py --skip-pytest --keep --report runs/smoke-validation.md` passed every step in 240 s on isolated fake data, including train/predict/eval, frozen alarm parity, detector, explanations, app HTTP/WebSocket and deterministic reruns. The pytest step was skipped only in that final smoke run because the full suite had just passed separately.

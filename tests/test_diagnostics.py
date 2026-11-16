@@ -125,6 +125,59 @@ def test_run_eval_skip_only_when_options_match(tmp_path):
     assert paths.metrics_path(run, "val").stat().st_mtime_ns == stamp
 
 
+def frozen_val_run(tmp_path):
+    run = tmp_path / "frozen-s0"
+    run.mkdir()
+    df = preds_from(TOY, run.name)
+    for split in ("val", "test", "test2", "check"):
+        df.to_parquet(run / f"preds_{split}.parquet", index=False)
+    run_eval(run, "val", threshold=0.23, theta=0.31, k=3, tune=True,
+             baseline_run=run, data_root=tmp_path)
+    (run / "preds_val.parquet").unlink()  # held-out scoring must never retune validation
+    return run
+
+
+@pytest.mark.parametrize("split", ["test", "test2", "check"])
+def test_heldout_reuses_frozen_val_operating_point_and_rescores(tmp_path, split):
+    run = frozen_val_run(tmp_path)
+    frozen = (run / "metrics_val.json").read_bytes()
+    val = json.loads(frozen)
+    for rescore in (False, True):
+        out = run_eval(run, split, baseline_run=run, data_root=tmp_path, rescore=rescore)
+        m = json.loads(out.read_text())
+        assert (m["threshold"], m["alarm"]["theta"], m["alarm"]["k"]) == (0.23, 0.31, 3)
+        assert m["tuned_on"] == "val" and m["baseline_run"] == str(run)
+        assert m["fa_cap"] == val["fa_cap"]
+        assert (run / "metrics_val.json").read_bytes() == frozen
+
+
+def test_heldout_keeps_explicit_overrides_and_refreshes_changed_val_settings(tmp_path):
+    run = frozen_val_run(tmp_path)
+    out = run_eval(run, "test", threshold=0.77, data_root=tmp_path)
+    m = json.loads(out.read_text())
+    assert (m["threshold"], m["alarm"]["theta"], m["alarm"]["k"]) == (0.77, 0.31, 3)
+    val_path = run / "metrics_val.json"
+    val = json.loads(val_path.read_text())
+    val["alarm"]["k"] = 1
+    val_path.write_text(json.dumps(val))
+    m = json.loads(run_eval(run, "test", threshold=0.77, data_root=tmp_path).read_text())
+    assert m["alarm"]["k"] == 1
+
+
+def test_heldout_requires_saved_val_or_complete_explicit_operating_point(tmp_path):
+    run = tmp_path / "missing-val"
+    run.mkdir()
+    preds_from(TOY).to_parquet(run / "preds_test.parquet", index=False)
+    with pytest.raises(ValueError, match="metrics_val.json"):
+        run_eval(run, "test", data_root=tmp_path)
+
+
+def test_heldout_rejects_tuning_after_freeze(tmp_path):
+    run = frozen_val_run(tmp_path)
+    with pytest.raises(ValueError, match="val"):
+        run_eval(run, "test", tune=True, data_root=tmp_path)
+
+
 def test_p_vs_minutes_averages_within_then_across_fires():
     df = pd.DataFrame({"fire_id": ["a", "a", "b"], "offset_s": [0, 30, 10],
                        "p_smoke": [0.2, 0.4, 0.9], "label": 1})

@@ -8,6 +8,8 @@ With --tune-on-val, the frame threshold (best val F1) and the alarm (theta, k) a
 preds_val.parquet: lowest penalized TTD whose FA/camera-hour stays at or below the single-frame
 baseline's rate at theta=0.5, k=1 (needs --baseline-run; without it there is no FA cap). The theta
 sweep also includes the tuned frame threshold, so the alarm can fire whenever the frame rule does.
+Held-out splits reuse metrics_val.json without tuning; explicit operating-point flags override
+its values. Without that file all three operating-point flags are required.
 
 --rescore recomputes metrics_{split}.json from the existing preds parquet (no model is loaded),
 re-tuning on val if the old file was tuned and reusing its recorded baseline run.
@@ -156,6 +158,8 @@ def run_eval(run: str | Path, split: str, *, threshold: float | None = None,
              baseline_run: str | Path | None = None, data_root: str | Path | None = None,
              force: bool = False, rescore: bool = False, plots: bool = False) -> Path:
     """Score runs/{run_id}/preds_{split}.parquet and write metrics_{split}.json (C8)."""
+    if tune and split != "val":
+        raise ValueError("--tune-on-val is only allowed with --split val; freeze it before scoring")
     cfg = OmegaConf.load(paths.configs_dir() / "eval.yaml")
     run = Path(run)
     existing = paths.metrics_path(run, split)
@@ -165,11 +169,27 @@ def run_eval(run: str | Path, split: str, *, threshold: float | None = None,
     if rescore:
         if existing.is_file():  # keep how the old file was produced
             old = json.loads(existing.read_text(encoding="utf-8"))
-            tune = tune or old.get("tuned_on") == "val"
+            tune = tune or (split == "val" and old.get("tuned_on") == "val")
             if baseline_run is None and old.get("baseline_run"):
                 baseline_run = old["baseline_run"]
+    frozen = {}
+    if split != "val":
+        val_file = paths.metrics_path(run, "val")
+        if val_file.is_file():
+            val = json.loads(val_file.read_text(encoding="utf-8"))
+            validate_metrics(val)
+            if val["split"] != "val":
+                raise ValueError(f"{val_file} must contain validation metrics")
+            frozen = {"threshold": val["threshold"], "theta": val["alarm"]["theta"],
+                      "k": val["alarm"]["k"], "baseline_run": val.get("baseline_run"),
+                      "fa_cap": val.get("fa_cap")}
+        elif any(value is None for value in (threshold, theta, k)):
+            raise ValueError("Held-out evaluation needs metrics_val.json or explicit "
+                             "--threshold, --theta and --k")
     eval_args = {"tune": bool(tune), "threshold": threshold, "theta": theta, "k": k,
                  "baseline_run": None if baseline_run is None else str(baseline_run)}
+    if frozen:
+        eval_args["val_operating_point"] = frozen
     if (not force and existing.is_file() and preds_file.is_file()
             and existing.stat().st_mtime >= preds_file.stat().st_mtime
             and json.loads(existing.read_text(encoding="utf-8")).get("eval_args") == eval_args):
@@ -185,7 +205,7 @@ def run_eval(run: str | Path, split: str, *, threshold: float | None = None,
     except RuntimeError:  # no data root configured: skip the coverage check
         frames = None
     validate_preds(preds, frames)
-    tuned = tune_on_val(run, cfg, Path(baseline_run) if baseline_run else None) if tune else {}
+    tuned = tune_on_val(run, cfg, Path(baseline_run) if baseline_run else None) if tune else frozen
     threshold = threshold if threshold is not None else tuned.get("threshold", cfg.threshold)
     theta = theta if theta is not None else tuned.get("theta", cfg.alarm.theta)
     k = k if k is not None else tuned.get("k", cfg.alarm.k)
@@ -193,7 +213,7 @@ def run_eval(run: str | Path, split: str, *, threshold: float | None = None,
                               k=int(k), cloudy=load_cloud_tags(paths.cloud_tags_file()),
                               rate_minutes=list(cfg.detect_rate_minutes),
                               fixed_threshold=float(cfg.diagnostics.fixed_threshold))
-    metrics["tuned_on"] = "val" if tune else None
+    metrics["tuned_on"] = "val" if tune or frozen else None
     metrics["baseline_run"] = tuned.get("baseline_run")
     metrics["fa_cap"] = tuned.get("fa_cap")
     metrics["eval_args"] = eval_args  # a later call with the same options may skip recomputing

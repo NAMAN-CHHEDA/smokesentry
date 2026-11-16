@@ -63,6 +63,8 @@ python scripts/make_fake_data.py
 
 # temporal head on cached fake features -> runs/temporal-cfc-fake-mnv3l-T4-s0-<date>/
 python -m smokesentry.temporal.train --data-root "$FAKE" encoder_id=fake-mnv3l temporal=cfc T=4 --smoke-test
+python -m smokesentry.temporal.predict --data-root "$FAKE" --run runs/<run_id> --split val
+python -m smokesentry.eval.run_eval    --data-root "$FAKE" --run runs/<run_id> --split val --tune-on-val
 python -m smokesentry.temporal.predict --data-root "$FAKE" --run runs/<run_id> --split test
 python -m smokesentry.eval.run_eval    --data-root "$FAKE" --run runs/<run_id> --split test
 
@@ -78,6 +80,11 @@ python -m smokesentry.app.server --data-root "$FAKE" --runs-root "$FAKE/runs"   
 ```
 
 Report tables (mean ± std over seeds): `python -m smokesentry.eval.report_tables --split test`.
+
+Held-out scoring (`test`, `test2`, `check`) reuses the run's saved `metrics_val.json`
+threshold and alarm settings. Freeze those settings on validation first. Explicit
+`--threshold`, `--theta`, and `--k` override them; all three are required if no validation
+metrics exist. `--tune-on-val` is accepted only with `--split val`.
 
 ## Real-data pipeline (order of work)
 
