@@ -1,5 +1,5 @@
 # SmokeSentry — Project Context
-_Last updated: 2026-11-16 (Ayush Gawai) — commit cc6b331_
+_Last updated: 2026-11-16 (Ayush Gawai) — commit e4d12c3_
 
 <!--
 How to update (AGENTS.md rule 11): every commit that changes anything outside this file must also
@@ -9,7 +9,7 @@ real short sha. Results are copied from runs/*/metrics_*.json only, never typed 
 -->
 
 ## Current state
-- Nov 16: A-1/A-2/A-3 verified on the GPU. Old models have weak ranking signal; no working temporal comparison yet. PR #2 remains unmerged; use the isolated `ag/final-sprint` checkout. A-5 seed 0 is running after a CUDA fake-data MIL smoke test.
+- Nov 16: A-1/A-2/A-3 verified on the GPU. Old models have weak ranking signal; no working temporal comparison yet. PR #2 remains unmerged; use the isolated `ag/final-sprint` checkout. A-5 seed 0 has completed eight epochs and continues on GPU; A-8 detector prediction runs independently on CPU. A-6 waits for both stages. No final retrained C8 exists yet.
 - Fake data: `python scripts/smoke_test.py` passes every step from a fresh clone (docs/SMOKE_TEST.md); CI runs tests + the rule-11 check on every push and PR.
 - Real data (2026-10-26, on the GPU machine (Ayush's workstation; ask Ayush for access); runs and index live only there): FIgLib download/index/stats, MIL encoder, five temporal val runs, Grad-CAM on the check set, YOLO11s on D-Fire all finished.
 - Problem: the val results collapse to always-positive (Known issues), so they do not compare models yet. Diagnostics tooling + training fixes are in PR `nc/diagnostics`; the GPU runs are `scripts/run_diagnostics.md`.
@@ -27,7 +27,7 @@ real short sha. Results are copied from runs/*/metrics_*.json only, never typed 
 | Person | Task IDs | Branch | Status |
 |---|---|---|---|
 | Naman Chheda | repo setup (12.1), NC-1–NC-3 starter, smoke test + CONTEXT.md | `nc/diagnostics` | PR open: C8 diagnostics, `--rescore`/`--plots`, alarm-sweep fix, linear probe, training fixes D–G, `scripts/run_diagnostics.md`. Waiting on the v1.1 design doc file for the doc sync |
-| Ayush Gawai | AG-0, AG-2–AG-7, real-data runs for the status report | main | data, encoder, temporal, Grad-CAM, and D-Fire test mAP are done (FOR THE REPORT). Next: run `scripts/run_diagnostics.md` (a)–(e) on the GPU machine once `nc/diagnostics` is merged |
+| Ayush Gawai | A-1–A-11 final sprint | `ag/final-sprint` | A-1–A-3 verified; A-4 private snapshot backed up; A-5 GPU and A-8 CPU active; A-6/A-7 queued; A-9 safeguards and A-10 replay plumbing tested; A-11 drafts prepared. Final results, team access/review and visual recording pending. |
 | Manav Patel | MP-1–MP-3 | — | status-report MIL run is `encoder-mnv3l-s0-20261026` (early stop epoch 6, best val F1 in the table below) |
 | Mansi Verma | MV-1–MV-3 | — | YOLO11s finished 60 epochs (`det-yolo11s-dfire-s0`). Test mAP is in FOR THE REPORT |
 
@@ -92,7 +92,8 @@ rebased commit, listed under the PR's Commits tab.
 
 | Date | Author | Commit | What changed |
 |---|---|---|---|
-| 2026-11-16 | Ayush Gawai | pending | A-8: verified real detector CPU inference and started it in parallel with encoder training; protected GPU release with a two-stage barrier and reordered off-host collection. |
+| 2026-11-16 | Ayush Gawai | pending | A-4: archived current CPU-parallel operator commands, dual-marker GPU barrier and copier with SHA manifest; verified private Drive metadata. Updated eight-epoch status; no new final metrics. |
+| 2026-11-16 | Ayush Gawai | e4d12c3 | A-8: verified real detector CPU inference and started it in parallel with encoder training; protected GPU release with a two-stage barrier and reordered off-host collection. |
 | 2026-11-16 | Ayush Gawai | cc6b331 | A-6: pretrained frozen DINO passed actual CPU MIL smoke on Windows; official weights cached; full GPU job remains queued. Recorded remaining temporal/resume hazards without editing other owners' code. |
 | 2026-11-16 | Ayush Gawai | caa4a3d | A-11: prepared a source-linked report draft, four editable slides and speaking script; rendered/validated the deck; final model results and team review remain pending. |
 | 2026-11-16 | Ayush Gawai | 0bf4dc6 | A-4: archived provisional replay fixture and reviewed queue identity, selection and dependency-install guards; documented retry checks. |
@@ -141,7 +142,7 @@ rebased commit, listed under the PR's Commits tab.
 1. Let the durable A-5 GPU job finish its prescribed seed-0 training, validated `mnv3l-v2` extraction and validation scoring. Logs: GPU `logs/sprint-a5.*`; status: `runs/sprint-audit-20261116/a5_state.json`.
 2. Finish off-host backup and metadata verification. The new Drive folder is private; team-folder destination and teammate download confirmations remain unresolved.
 3. Naman/Manav/Mansi: review PR #2; N-2/N-3/M-3/M-5/S-5/S-6 are pending handoffs. Do not merge on behalf of teammates or invent approvals/cloud labels.
-4. A-8 is queued after A-5 releases the GPU: D-Fire weights only, full val/check/test C5/C6, check box AP; no check training and no test C8.
+4. A-8 is running on CPU alongside A-5; A-6 waits for both: D-Fire weights only, full val/check/test C5/C6, check box AP; no check training and no test C8.
 5. Use only validation for model/threshold/alarm decisions. Final test C8 waits for model freeze and N-3 operating points; keep report results DRAFT until then.
 6. Complete A-10 visual replay and recording when browser access and final overlays are available. Review A-11 drafts with Naman and Mansi.
 
@@ -397,3 +398,7 @@ Seven real A-5 epochs have completed; training continues under the prescribed AP
 A real-image detector CPU preflight passed twice on four validation images, confirming actual smoke/fire class names and C6 conversion. To use spare host capacity, A-8 now runs on the workstation CPU in parallel with A-5 (`CUDA_VISIBLE_DEVICES=-1`, two configured operator threads), retaining the fixed confidence/image size/seed and all validators. This is prediction/evaluation only, not detector training. No official latency value is inferred from this small operational check.
 
 A-6 now waits for **both** A-5 completion and A-8 completion, so finishing the parallel CPU stage cannot start a second GPU training job prematurely. The actual two-marker condition passed a controlled check. A-7 still follows A-6. The Mac copier now collects A-8 first, then A-5/A-6/A-7, to copy the independently completed detector outputs promptly. These changes supersede the earlier purely sequential order. Browser access was retried after the status request and still returned “The browser access host is unavailable.”
+
+## Operator snapshot refresh (A-4, Nov 16 around noon PT)
+
+Current remote operator Python and command files, process-scoped sleep guard, and local copier are archived in `queued-operations-20261116-v4.zip` with a per-file SHA-256 manifest. ZIP CRC passes. Private Drive file metadata matches 10,883 bytes and the expected parent folder: [v4 snapshot](https://drive.google.com/file/d/1WmP0CwH7pyoQtZE9VqUXvUi_MDaRUJGT/view?usp=drivesdk). Archive SHA-256: `9ba285ba80edc1b1a08190cb148209dd6694d42206062715f187b946299dc1fa`. This supersedes v3 for restart instructions. The ledger now has 71 verified uploads totaling 3,460,548,526 bytes; no cloud download/hash roundtrip or teammate access is claimed. Eight A-5 epochs are complete and training continues. Detector inference remains active on CPU. No new final C8 is available.
