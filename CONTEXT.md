@@ -1,5 +1,5 @@
 # SmokeSentry — Project Context
-_Last updated: 2026-11-16 (Ayush Gawai) — commit caa4a3d_
+_Last updated: 2026-11-16 (Ayush Gawai) — commit cc6b331_
 
 <!--
 How to update (AGENTS.md rule 11): every commit that changes anything outside this file must also
@@ -92,7 +92,8 @@ rebased commit, listed under the PR's Commits tab.
 
 | Date | Author | Commit | What changed |
 |---|---|---|---|
-| 2026-11-16 | Ayush Gawai | pending | A-6: pretrained frozen DINO passed actual CPU MIL smoke on Windows; official weights cached; full GPU job remains queued. Recorded remaining temporal/resume hazards without editing other owners' code. |
+| 2026-11-16 | Ayush Gawai | pending | A-8: verified real detector CPU inference and started it in parallel with encoder training; protected GPU release with a two-stage barrier and reordered off-host collection. |
+| 2026-11-16 | Ayush Gawai | cc6b331 | A-6: pretrained frozen DINO passed actual CPU MIL smoke on Windows; official weights cached; full GPU job remains queued. Recorded remaining temporal/resume hazards without editing other owners' code. |
 | 2026-11-16 | Ayush Gawai | caa4a3d | A-11: prepared a source-linked report draft, four editable slides and speaking script; rendered/validated the deck; final model results and team review remain pending. |
 | 2026-11-16 | Ayush Gawai | 0bf4dc6 | A-4: archived provisional replay fixture and reviewed queue identity, selection and dependency-install guards; documented retry checks. |
 | 2026-11-16 | Ayush Gawai | 177bbc5 | A-4: verified and uploaded old GPU artifacts to private Drive with chunk manifests and restore guide; recorded durable model queue and off-host copier. Team access and new-result uploads remain incomplete. |
@@ -388,3 +389,11 @@ Operator review additionally verified the cache/encoder checkpoint binding and t
 The actual pretrained `dinov2s_frozen` MIL trainer passed a Windows CPU smoke test on `$SMOKESENTRY_DATA/fake`, in isolated `runs/sprint-smoke-a6-cpu-preflight/`. Command: `python -m smokesentry.encoder.train --config dinov2s_frozen --data-root <data-root>/fake --runs-root runs/sprint-smoke-a6-cpu-preflight --smoke-test supervision=mil batch_frames=4 num_workers=0`, with CUDA hidden and two CPU threads. It completed in 55.23 seconds and downloaded the official DINOv2 ViT-S/14 repository/weights into Torch Hub cache. No xFormers dependency was added; the built-in fallback passed. Fake validation AP is undefined on the four-negative smoke subset and is not reported as a real result.
 
 The updated Windows replay app also passed all 17 app tests in 29.22 seconds and Ruff after deployment of `caa4a3d`. The source code matches the tested Mac/CI branch. This does not replace the still-queued full frozen-DINO training or real validation results. The A-5 operator's fixed-F1 screening flag is explicitly provisional and cannot measure seed noise or establish a final working model; the temporal driver uses C8 values and verified cache/checkpoint identity directly.
+
+## Morning progress (A-8, Nov 16 around 11:35 PT)
+
+Seven real A-5 epochs have completed; training continues under the prescribed AP/patience rule. Epoch durations are approximately 72–78 minutes. Interim training logs show weak validation separation; no final retrained C8 is available yet, so no model-success claim is made.
+
+A real-image detector CPU preflight passed twice on four validation images, confirming actual smoke/fire class names and C6 conversion. To use spare host capacity, A-8 now runs on the workstation CPU in parallel with A-5 (`CUDA_VISIBLE_DEVICES=-1`, two configured operator threads), retaining the fixed confidence/image size/seed and all validators. This is prediction/evaluation only, not detector training. No official latency value is inferred from this small operational check.
+
+A-6 now waits for **both** A-5 completion and A-8 completion, so finishing the parallel CPU stage cannot start a second GPU training job prematurely. The actual two-marker condition passed a controlled check. A-7 still follows A-6. The Mac copier now collects A-8 first, then A-5/A-6/A-7, to copy the independently completed detector outputs promptly. These changes supersede the earlier purely sequential order. Browser access was retried after the status request and still returned “The browser access host is unavailable.”
