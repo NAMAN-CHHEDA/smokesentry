@@ -1,5 +1,5 @@
 # SmokeSentry — Project Context
-_Last updated: 2026-11-16 (Ayush Gawai) — commit 4929dc1_
+_Last updated: 2026-11-16 (Ayush Gawai) — commit d2c36a2_
 
 <!--
 How to update (AGENTS.md rule 11): every commit that changes anything outside this file must also
@@ -65,6 +65,8 @@ D-Fire detector (`runs/det-yolo11s-dfire-s0/smokesentry_meta.json`, key `val_tes
 | 2026-10-26 | D-Fire images come from Hugging Face `hanvithSai/gavin-dfire-raw` (Kaggle `shubhamkarande13/d-fire`), and the real train uses epochs 60, batch 16, workers 0 | The author OneDrive link returns 403. Batch 16 is the 16 GB laptop override of the yaml default 32. Windows DataLoader workers stay at 0 |
 
 ## Known issues / open questions
+- Nov 16: four legacy temporal validation operating points exceed their recorded baseline FA cap. `choose_operating_point` falls back to minimum FA when the sweep has no feasible candidate. Treat them as diagnostic/infeasible, never final alarm selections; N-3 must settle feasible points before A-9.
+- Nov 16: the browser access host is unavailable, so real replay visual QA and the 60-second UI recording are not verified. Real C1/C5/JPEG HTTP and WebSocket replay passed for all three provisional fires. Final C6/C7 and a working new model are still required.
 - Val results collapse to always-positive. Val positive share is 0.5035, so always-positive F1 = 0.6698, which equals the CfC runs. Thresholds hit the 0.05 search floor. cfc-T2 frame recall is 1.0 but its alarm never fires. Diagnostics are next.
   - 2026-10-27: the never-firing alarm is an eval bug (θ grid 0.30–0.90 above every score; fixed in `nc/diagnostics`, so rescoring changes θ/k and alarm numbers). The collapse itself is not diagnosed yet: run `scripts/run_diagnostics.md` and record ROC-AUC/AP and the linear probe.
 - Design doc v1.0 disagrees with the decisions above (split source, 10 vs 9 check fires, MIL) and lacks AGENTS.md rule 11 in section 13.1. Needs v1.1; the v1.1 sync (httpx, CI triggers, rule 7, etc.) is waiting for the v1.1 file to be committed.
@@ -88,7 +90,8 @@ rebased commit, listed under the PR's Commits tab.
 
 | Date | Author | Commit | What changed |
 |---|---|---|---|
-| 2026-11-16 | Ayush Gawai | pending | A-9: reuse frozen validation operating points on held-out splits; regression tests and quickstart/smoke-test callers; full CPU checks pass. Final real test evaluation remains gated. |
+| 2026-11-16 | Ayush Gawai | pending | A-10: fix saved-alarm replay behavior, missing-file handling and input validation; add real-shape/JS regressions and README steps; verify 241 real replay messages. Browser/final overlays remain pending. |
+| 2026-11-16 | Ayush Gawai | d2c36a2 | A-9: reuse frozen validation operating points on held-out splits; regression tests and quickstart/smoke-test callers; full CPU checks pass. Final real test evaluation remains gated. |
 | 2026-11-16 | Ayush Gawai | 4929dc1 | A-3: recorded train/validation linear-probe diagnostics and the below-0.55 decision-rule branch; identified M-3/N-2/N-6 handoffs. |
 | 2026-11-16 | Ayush Gawai | 4e2a532 | A-2: rescored all six old validation runs with diagnostics and plots; preserved prior metrics and generated C8-derived summary. |
 | 2026-11-16 | Ayush Gawai | 84e61e2 | A-1: verified C1/C3 and all 524 real feature caches; reconciled 526 split rows versus 524 usable sequences; logged sprint execution checklist and unresolved handoffs. |
@@ -128,14 +131,12 @@ rebased commit, listed under the PR's Commits tab.
 | 2026-10-25 | Naman Chheda | 98af013 | Repo created with the system design doc. |
 
 ## Next steps
-1. Everyone: `git pull` main, `git config core.hooksPath .githooks`, read this file, run `python scripts/smoke_test.py`.
-2. Naman: get PR `nc/diagnostics` reviewed and merged.
-3. Ayush: run `scripts/run_diagnostics.md` (a)–(e) on the GPU machine and copy every number, with its source file, into FOR THE REPORT. None of the val results go in the status report as a model comparison until (a) and (b) are in.
-4. Naman: commit the v1.1 design doc, then sync the repo to it (httpx, CI triggers, rule 7 wording, windows dt, CfC timespans, pTTD horizon, baseline cap, detector p_tiles, cloud_tags format, run-id format).
-5. Naman: replace the CODEOWNERS placeholders with real usernames and protect `main` (PRs only, 1 approval, CI must pass).
-6. Manav: review the status-report MIL run `encoder-mnv3l-s0-20261026` (on the GPU machine, early stop epoch 6) and own the encoder from here.
-7. Mansi: review YOLO11s `det-yolo11s-dfire-s0` (on the GPU machine) and own the detector from here.
-8. All: status report by Wed Oct 28, 4:59 pm PT; every number from a C8 file or `docs/data_stats.md`.
+1. Let the durable A-5 GPU job finish its prescribed seed-0 training, validated `mnv3l-v2` extraction and validation scoring. Logs: GPU `logs/sprint-a5.*`; status: `runs/sprint-audit-20261116/a5_state.json`.
+2. Finish off-host backup and metadata verification. The new Drive folder is private; team-folder destination and teammate download confirmations remain unresolved.
+3. Naman/Manav/Mansi: review PR #2; N-2/N-3/M-3/M-5/S-5/S-6 are pending handoffs. Do not merge on behalf of teammates or invent approvals/cloud labels.
+4. A-8 is queued after A-5 releases the GPU: D-Fire weights only, full val/check/test C5/C6, check box AP; no check training and no test C8.
+5. Use only validation for model/threshold/alarm decisions. Final test C8 waits for model freeze and N-3 operating points; keep report results DRAFT until then.
+6. Complete A-10 visual replay and recording when browser access and final overlays are available. Review A-11 drafts with Naman and Mansi.
 
 ## How to run
 ```bash
@@ -264,3 +265,10 @@ The max-pool probe is below the sprint rule's 0.55 boundary: features carry weak
 `run_eval` now loads the threshold and alarm theta/k from the same run's saved validation C8 for test/test2/check without rerunning validation tuning. Explicit flags override the saved values; without validation C8 all three flags are required. Held-out `--tune-on-val` is rejected. The fake quickstart and end-to-end caller now generate validation metrics before held-out scoring. This fixes the sprint A-9 bare command silently using config defaults. Actual A-9 final scoring is still gated on the final model list and N-3 operating points; no real test C8 was generated.
 
 Verified: `ruff check .` passed; `pytest -q` reported 168 passed in 71.19 s; `python scripts/smoke_test.py --skip-pytest --keep --report runs/smoke-validation.md` passed every step in 240 s on isolated fake data, including train/predict/eval, frozen alarm parity, detector, explanations, app HTTP/WebSocket and deterministic reruns. The pytest step was skipped only in that final smoke run because the full suite had just passed separately.
+
+## Real replay integration (A-10, Nov 16)
+
+- Code: run-specific validation alarm defaults for timeline/WebSocket; reset defaults on run switch; reject unsafe IDs/invalid parameters; return clear missing-frame errors; show async/image errors in the page. Nested NumPy C6 boxes already worked and remain unchanged.
+- Verification: 168 CPU tests and Ruff pass; end-to-end fake smoke passes; `runs/sprint-audit-20261116/real_replay_api_check.json` records real C1/C5/JPEG requests and all 241 WebSocket messages across three fires. Images are 1040 x 1856, tile vectors have length 45. This fixture uses the legacy collapsed encoder only to verify replay plumbing, not to claim a final model.
+- Candidates chosen from processed images and C1 gaps before model-output inspection: `20190930_FIRE_om-s-mobo-c` (developing plume), `20180827_Holyflareup_sp-e-mobo-c` (pre-ignition low cloud), `20190716_Riverfire_rm-w-mobo-c` (120-second interval). Agent visual selection, pending team confirmation.
+- Final C6/C7, best-model selection, browser visual QA and 60-second UI recording remain incomplete. CUA returned “The browser access host is unavailable”; HTTP/WebSocket checks do not replace visual verification.

@@ -104,6 +104,24 @@ metrics exist. `--tune-on-val` is accepted only with `--split val`.
 
 Tile labels and FIgLib boxes are blocked on task D-0. See [docs/data_notes.md](docs/data_notes.md).
 
+## Real-fire replay
+
+Restore the processed frames and `index/frames.parquet` under `SMOKESENTRY_DATA`, and
+restore the selected run under `runs/<run_id>/`. The viewer needs `preds_test.parquet`
+for a test fire and reads alarm defaults from that run's `metrics_val.json`.
+
+```bash
+python -m smokesentry.app.server --port 8000
+# open http://127.0.0.1:8000, select test, a run, and a fire, then replay
+```
+
+The timeline uses the available timestamps, including missing-frame gaps. The tile grid
+uses the 45 scores stored in C5. To show boxes, restore `detections_test.parquet` and
+select its detector run; heatmaps need `heatmaps/<fire_id>/<offset_s>.png` in an
+explanation run. Missing optional overlays are returned as empty boxes or no heatmap.
+Switching prediction runs reloads that run's validation alarm settings. Manual alarm
+overrides affect the viewer only. Replay reads saved files and does not require a GPU.
+
 ## Folder map
 
 ```
