@@ -1,5 +1,5 @@
 # SmokeSentry — Project Context
-_Last updated: 2026-11-16 (Ayush Gawai) — commit 0bf4dc6_
+_Last updated: 2026-11-16 (Ayush Gawai) — commit caa4a3d_
 
 <!--
 How to update (AGENTS.md rule 11): every commit that changes anything outside this file must also
@@ -65,6 +65,8 @@ D-Fire detector (`runs/det-yolo11s-dfire-s0/smokesentry_meta.json`, key `val_tes
 | 2026-10-26 | D-Fire images come from Hugging Face `hanvithSai/gavin-dfire-raw` (Kaggle `shubhamkarande13/d-fire`), and the real train uses epochs 60, batch 16, workers 0 | The author OneDrive link returns 403. Batch 16 is the 16 GB laptop override of the yaml default 32. Windows DataLoader workers stay at 0 |
 
 ## Known issues / open questions
+- Nov 16: `temporal/train.py` returns a detached zero loss if an entire training batch is masked as early positives; backward then fails. This was reproduced during operator review. It belongs to Naman's temporal component and was not edited here. The queued sweep records per-run failures and continues; it does not silently fabricate completed seeds.
+- Nov 16: training resume matching omits some configuration/cache identity fields. Keep run configurations fixed and use distinct ablation tags. Encoder smoke tests need their own runs root because same-day smoke/full run names collide; the current operators isolate them.
 - Nov 16: four legacy temporal validation operating points exceed their recorded baseline FA cap. `choose_operating_point` falls back to minimum FA when the sweep has no feasible candidate. Treat them as diagnostic/infeasible, never final alarm selections; N-3 must settle feasible points before A-9.
 - Nov 16: the browser access host is unavailable, so real replay visual QA and the 60-second UI recording are not verified. Real C1/C5/JPEG HTTP and WebSocket replay passed for all three provisional fires. Final C6/C7 and a working new model are still required.
 - Val results collapse to always-positive. Val positive share is 0.5035, so always-positive F1 = 0.6698, which equals the CfC runs. Thresholds hit the 0.05 search floor. cfc-T2 frame recall is 1.0 but its alarm never fires. Diagnostics are next.
@@ -90,7 +92,8 @@ rebased commit, listed under the PR's Commits tab.
 
 | Date | Author | Commit | What changed |
 |---|---|---|---|
-| 2026-11-16 | Ayush Gawai | pending | A-11: prepared a source-linked report draft, four editable slides and speaking script; rendered/validated the deck; final model results and team review remain pending. |
+| 2026-11-16 | Ayush Gawai | pending | A-6: pretrained frozen DINO passed actual CPU MIL smoke on Windows; official weights cached; full GPU job remains queued. Recorded remaining temporal/resume hazards without editing other owners' code. |
+| 2026-11-16 | Ayush Gawai | caa4a3d | A-11: prepared a source-linked report draft, four editable slides and speaking script; rendered/validated the deck; final model results and team review remain pending. |
 | 2026-11-16 | Ayush Gawai | 0bf4dc6 | A-4: archived provisional replay fixture and reviewed queue identity, selection and dependency-install guards; documented retry checks. |
 | 2026-11-16 | Ayush Gawai | 177bbc5 | A-4: verified and uploaded old GPU artifacts to private Drive with chunk manifests and restore guide; recorded durable model queue and off-host copier. Team access and new-result uploads remain incomplete. |
 | 2026-11-16 | Ayush Gawai | 4949161 | A-10: fix saved-alarm replay behavior, missing-file handling and input validation; add real-shape/JS regressions and README steps; verify 241 real replay messages. Browser/final overlays remain pending. |
@@ -379,3 +382,9 @@ Operator review additionally verified the cache/encoder checkpoint binding and t
 - [Four editable slides DRAFT](https://drive.google.com/file/d/1yikehZLBss0qD8NTOpmYPllBaI233W7f/view?usp=drivesdk), with two native tables, editable text, source notes and an unaltered HPWREN frame labeled as a saved still. All four exported/imported slide renders were inspected; package/layout checks passed. No PowerPoint application check is claimed. A speaking script of approximately 100–115 seconds accompanies the outline.
 - Local artifacts are `runs/sprint-audit-20261116/ayush_report_section_DRAFT.md`, `ayush_slides_DRAFT.md`, `ayush_slides_DRAFT.pptx`, authoring source and four PNG renders in the persistent final-sprint worktree. Presentation SHA-256: `1588a99bfc8c80ac4b7f7b04424590f9386cfd9b5602cfb518e0a21d80c3d02e`.
 - The document connector was unavailable, so the report is an editable Markdown draft rather than a native collaborative doc. It is not the final assembled/submitted report. Model results, final operating points, test scoring, cloud labels, latency evidence, Naman/Mansi review and demo acceptance remain pending. The Drive folder remains private.
+
+## Frozen-DINO preflight (A-6, Nov 16)
+
+The actual pretrained `dinov2s_frozen` MIL trainer passed a Windows CPU smoke test on `$SMOKESENTRY_DATA/fake`, in isolated `runs/sprint-smoke-a6-cpu-preflight/`. Command: `python -m smokesentry.encoder.train --config dinov2s_frozen --data-root <data-root>/fake --runs-root runs/sprint-smoke-a6-cpu-preflight --smoke-test supervision=mil batch_frames=4 num_workers=0`, with CUDA hidden and two CPU threads. It completed in 55.23 seconds and downloaded the official DINOv2 ViT-S/14 repository/weights into Torch Hub cache. No xFormers dependency was added; the built-in fallback passed. Fake validation AP is undefined on the four-negative smoke subset and is not reported as a real result.
+
+The updated Windows replay app also passed all 17 app tests in 29.22 seconds and Ruff after deployment of `caa4a3d`. The source code matches the tested Mac/CI branch. This does not replace the still-queued full frozen-DINO training or real validation results. The A-5 operator's fixed-F1 screening flag is explicitly provisional and cannot measure seed noise or establish a final working model; the temporal driver uses C8 values and verified cache/checkpoint identity directly.
