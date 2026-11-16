@@ -1,5 +1,5 @@
 # SmokeSentry — Project Context
-_Last updated: 2026-10-27 14:41 PT (Naman Chheda) — commit 98832b5_
+_Last updated: 2026-11-16 (Ayush Gawai) — commit 84e61e2_
 
 <!--
 How to update (AGENTS.md rule 11): every commit that changes anything outside this file must also
@@ -87,7 +87,8 @@ rebased commit, listed under the PR's Commits tab.
 
 | Date | Author | Commit | What changed |
 |---|---|---|---|
-| 2026-11-16 | Ayush Gawai | pending | A-1: verified C1/C3 and all 524 real feature caches; reconciled 526 split rows versus 524 usable sequences; logged sprint execution checklist and unresolved handoffs. |
+| 2026-11-16 | Ayush Gawai | pending | A-2: rescored all six old validation runs with diagnostics and plots; preserved prior metrics and generated C8-derived summary. |
+| 2026-11-16 | Ayush Gawai | 84e61e2 | A-1: verified C1/C3 and all 524 real feature caches; reconciled 526 split rows versus 524 usable sequences; logged sprint execution checklist and unresolved handoffs. |
 | 2026-10-27 | Naman Chheda | pending | scripts/run_diagnostics.md: GPU-machine steps for Ayush (rescore v1 val runs, linear probe, mnv3l-v2 encoder, temporal T4 heads with temporal_input=both, val eval with plots) and where each number goes in FOR THE REPORT. |
 | 2026-10-27 | Naman Chheda | 98832b5 | scripts/linear_probe.py: logistic regression on max/mean-pooled C4 features, train -> val ROC-AUC/AP (configs/probe.yaml). tests/test_diagnostics.py: hand-computed AUC/AP/always-positive F1, alarm-sweep and skip regressions, D-G. |
 | 2026-10-27 | Naman Chheda | 71b926d | Training fixes (config flags): labels.min_pos_offset_s=180 drops early positives from the train loss; best.pt/early stop by val AP; temporal pos_weight_img 1.0; encoder 20 epochs, patience 6, mil.r (LSE pooling); temporal_input feats/delta/both (auto = both for T>=2). |
@@ -219,7 +220,8 @@ Source: GPU `runs/sprint-audit-20261116/data_facts.json`, generated against C1 a
 ## Final sprint execution (Ayush, Nov 16)
 
 - [x] A-1: validate real C1/C3/C4, reconcile sequence counts.
-- [ ] A-2/A-3: rescore six old validation runs and probe `mnv3l-v1`; preserve old metrics before rescoring.
+- [x] A-2: rescore six old validation runs; preserve original metrics and generate plots/table.
+- [ ] A-3: record the completed `mnv3l-v1` probe and decision rule.
 - [ ] A-4: archive and copy artifacts off the GPU host; a team Drive destination and teammate download confirmation remain unverified.
 - [ ] A-5: isolated fake-data smoke test, then PR #2 MobileNetV3 seed 0 recipe, validate/cache `mnv3l-v2` and score val; use the probe decision rule before more seeds.
 - [ ] A-6/A-7/A-8: use the encoder/sweep/detector handoffs when available; do not edit other owners' modules.
@@ -227,3 +229,18 @@ Source: GPU `runs/sprint-audit-20261116/data_facts.json`, generated against C1 a
 - [ ] A-10/A-11: real replay verification, backup video, source-grounded data/eval/app report section.
 
 The original Mac checkout's three untracked PDFs and Windows checkout's modified pre-commit hook are preserved. Execution uses separate Mac and Windows worktrees. The GPU branch was transferred via a Git bundle because noninteractive Windows Git credential storage failed. No protected files are edited and PR #2 is not merged without the required human reviews.
+
+## GPU diagnostics (verified Nov 16, validation only)
+
+A-2 complete locally and on the GPU. Sources below are the rescored C8 files; original metrics are retained in `runs/sprint-audit-20261116/original_metrics/`. Rescoring intentionally reruns validation alarm selection using PR #2 and its baseline false-alarm cap. The encoder baseline has no cap.
+
+| C8 source | ROC-AUC | AP | F1 at 0.5 | always-positive F1 | alarm theta | k | FA/camera-hour |
+|---|---|---|---|---|---|---|---|
+| `runs/encoder-mnv3l-s0-20261026/metrics_val.json` | 0.5150943598082849 | 0.5188002535290561 | 0.009252120277563608 | 0.6697867914716589 | 0.05 | 1 | 2.9564741308513556 |
+| `runs/temporal-cfc-mnv3l-v1-T2-s0-20261026/metrics_val.json` | 0.5210490842177337 | 0.5044397460998544 | 0.6697867914716589 | 0.6697867914716589 | 0.9 | 1 | 0.0 |
+| `runs/temporal-cfc-mnv3l-v1-T4-s0-20261026/metrics_val.json` | 0.5243640570743875 | 0.5225976575089711 | 0.6697867914716589 | 0.6697867914716589 | 0.9 | 3 | 0.3284971256501506 |
+| `runs/temporal-gru-mnv3l-v1-T2-s0-20261026/metrics_val.json` | 0.5307523719861105 | 0.5346698831650254 | 0.6697867914716589 | 0.6697867914716589 | 0.8 | 1 | 1.50170114582926 |
+| `runs/temporal-lstm-mnv3l-v1-T2-s0-20261026/metrics_val.json` | 0.5149935656820072 | 0.5324149618029667 | 0.6697867914716589 | 0.6697867914716589 | 0.7 | 1 | 1.50170114582926 |
+| `runs/temporal-none-mnv3l-v1-T1-s0-20261026/metrics_val.json` | 0.5602839811463785 | 0.5575122785871699 | 0.6697867914716589 | 0.6697867914716589 | 0.75 | 1 | 1.50170114582926 |
+
+A-2 plots are in each run's `plots_val/`; the generated tables are `runs/tables_val.csv` and `.md`. All five temporal models still equal always-positive F1 at 0.5. No model comparison is claimed.
