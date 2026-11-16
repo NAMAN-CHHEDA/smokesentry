@@ -1,5 +1,5 @@
 # SmokeSentry — Project Context
-_Last updated: 2026-11-16 (Ayush Gawai) — commit 4949161_
+_Last updated: 2026-11-16 (Ayush Gawai) — commit 0bf4dc6_
 
 <!--
 How to update (AGENTS.md rule 11): every commit that changes anything outside this file must also
@@ -90,7 +90,9 @@ rebased commit, listed under the PR's Commits tab.
 
 | Date | Author | Commit | What changed |
 |---|---|---|---|
-| 2026-11-16 | Ayush Gawai | pending | A-4: verified and uploaded old GPU artifacts to private Drive with chunk manifests and restore guide; recorded durable model queue and off-host copier. Team access and new-result uploads remain incomplete. |
+| 2026-11-16 | Ayush Gawai | pending | A-11: prepared a source-linked report draft, four editable slides and speaking script; rendered/validated the deck; final model results and team review remain pending. |
+| 2026-11-16 | Ayush Gawai | 0bf4dc6 | A-4: archived provisional replay fixture and reviewed queue identity, selection and dependency-install guards; documented retry checks. |
+| 2026-11-16 | Ayush Gawai | 177bbc5 | A-4: verified and uploaded old GPU artifacts to private Drive with chunk manifests and restore guide; recorded durable model queue and off-host copier. Team access and new-result uploads remain incomplete. |
 | 2026-11-16 | Ayush Gawai | 4949161 | A-10: fix saved-alarm replay behavior, missing-file handling and input validation; add real-shape/JS regressions and README steps; verify 241 real replay messages. Browser/final overlays remain pending. |
 | 2026-11-16 | Ayush Gawai | d2c36a2 | A-9: reuse frozen validation operating points on held-out splits; regression tests and quickstart/smoke-test callers; full CPU checks pass. Final real test evaluation remains gated. |
 | 2026-11-16 | Ayush Gawai | 4929dc1 | A-3: recorded train/validation linear-probe diagnostics and the below-0.55 decision-rule branch; identified M-3/N-2/N-6 handoffs. |
@@ -231,7 +233,8 @@ Source: GPU `runs/sprint-audit-20261116/data_facts.json`, generated against C1 a
 - [ ] A-5: isolated fake-data smoke test, then PR #2 MobileNetV3 seed 0 recipe, validate/cache `mnv3l-v2` and score val; use the probe decision rule before more seeds.
 - [ ] A-6/A-7/A-8: durable GPU jobs are queued using existing public module entry points. No other owner's source was edited. A-7 encoder-family choice remains provisional.
 - [ ] A-9: freeze validation settings before any held-out scoring. Final model list and N-3 operating points are dependencies; no test model selection.
-- [ ] A-10/A-11: real replay verification, backup video, source-grounded data/eval/app report section.
+- [ ] A-10: real replay HTTP/WebSocket verification passed; final overlays, browser acceptance and backup recording remain pending.
+- [ ] A-11: source-linked report section and four editable slides are drafted and backed up; final results and peer review remain pending.
 
 The original Mac checkout's three untracked PDFs and Windows checkout's modified pre-commit hook are preserved. Execution uses separate Mac and Windows worktrees. The GPU branch was transferred via a Git bundle because noninteractive Windows Git credential storage failed. No protected files are edited and PR #2 is not merged without the required human reviews.
 
@@ -369,3 +372,10 @@ Each row is one uploaded artifact. Date and owner identify the authorized task, 
 Windows had a broken Torchvision install whose compiled operators would not import. A fresh copy of the same required `torchvision==0.29.1+cu130` was installed in an isolated operator dependency directory, preserving the old environment. CUDA NMS and MobileNet construction passed there. Torch is `2.14.1+cu130`. Windows CPU verification with GPU hidden passed Ruff and 156 tests for the A-9 code snapshot; Mac verification and GitHub CI additionally cover the A-10 app changes (168 tests).
 
 Operator review additionally verified the cache/encoder checkpoint binding and the actual three-seed DataFrame selection on controlled examples. The Mac copier was checked against successful and negative stage exits, transfer disconnects and SSH poll timeouts; established SSH sessions now have keepalives and a timeout/retry path. The provisional replay fixture (two chunks plus manifest) supplies the three real-fire JPEG/C1/legacy-C5 sequences for integration checks, with no final performance or overlay acceptance claim.
+
+## Report and slides draft (A-11, Nov 16)
+
+- [Data/evaluation/replay report section DRAFT](https://drive.google.com/file/d/1BzpW1RSUgi7AoDgp9m5WQ4eB4i0GLKdt/view?usp=drivesdk), with tables generated from the six legacy C8 files, probe JSON and verified data audit. Every relative source link resolves in the audit bundle. It explains allocation versus indexed counts, weak supervision, ranking/fixed/tuned F1, false-alarm counts and denominators, pTTD, cap infeasibility, and replay acceptance limits.
+- [Four editable slides DRAFT](https://drive.google.com/file/d/1yikehZLBss0qD8NTOpmYPllBaI233W7f/view?usp=drivesdk), with two native tables, editable text, source notes and an unaltered HPWREN frame labeled as a saved still. All four exported/imported slide renders were inspected; package/layout checks passed. No PowerPoint application check is claimed. A speaking script of approximately 100–115 seconds accompanies the outline.
+- Local artifacts are `runs/sprint-audit-20261116/ayush_report_section_DRAFT.md`, `ayush_slides_DRAFT.md`, `ayush_slides_DRAFT.pptx`, authoring source and four PNG renders in the persistent final-sprint worktree. Presentation SHA-256: `1588a99bfc8c80ac4b7f7b04424590f9386cfd9b5602cfb518e0a21d80c3d02e`.
+- The document connector was unavailable, so the report is an editable Markdown draft rather than a native collaborative doc. It is not the final assembled/submitted report. Model results, final operating points, test scoring, cloud labels, latency evidence, Naman/Mansi review and demo acceptance remain pending. The Drive folder remains private.
