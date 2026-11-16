@@ -87,6 +87,7 @@ rebased commit, listed under the PR's Commits tab.
 
 | Date | Author | Commit | What changed |
 |---|---|---|---|
+| 2026-11-16 | Ayush Gawai | pending | A-1: verified C1/C3 and all 524 real feature caches; reconciled 526 split rows versus 524 usable sequences; logged sprint execution checklist and unresolved handoffs. |
 | 2026-10-27 | Naman Chheda | pending | scripts/run_diagnostics.md: GPU-machine steps for Ayush (rescore v1 val runs, linear probe, mnv3l-v2 encoder, temporal T4 heads with temporal_input=both, val eval with plots) and where each number goes in FOR THE REPORT. |
 | 2026-10-27 | Naman Chheda | 98832b5 | scripts/linear_probe.py: logistic regression on max/mean-pooled C4 features, train -> val ROC-AUC/AP (configs/probe.yaml). tests/test_diagnostics.py: hand-computed AUC/AP/always-positive F1, alarm-sweep and skip regressions, D-G. |
 | 2026-10-27 | Naman Chheda | 71b926d | Training fixes (config flags): labels.min_pos_offset_s=180 drops early positives from the train loss; best.pt/early stop by val AP; temporal pos_weight_img 1.0; encoder 20 epochs, patience 6, mil.r (LSE pooling); temporal_input feats/delta/both (auto = both for T>=2). |
@@ -197,3 +198,32 @@ D-Fire test mAP@50 (`runs/det-yolo11s-dfire-s0/smokesentry_meta.json`, `val_test
 - The Tar index and the label indexes use unquoted `href=` links, so the original folder crawler lists nothing. Label directories return 403 unless the URL ends in `index.html`.
 - Public boxes are 9 CSV files, all from 2016. There are no masks, so the encoder has to be MIL. The VOC xml files return 403.
 - D-Fire's OneDrive link returns 403 without a Microsoft login. Training used the Hugging Face mirror. Test mAP is in `smokesentry_meta.json`.
+
+## Data facts (verified Nov 16)
+
+Source: GPU `runs/sprint-audit-20261116/data_facts.json`, generated against C1 and C3 validators on branch `ag/final-sprint`, base `839838f`. C1 SHA-256: `b6d3ec960b5795bc087db8b62eaac40039b5123541cfcc020fc2b06079f3c4f4`.
+
+| split | indexed sequences | frames | positive frames | positive share |
+|---|---|---|---|---|
+| check | 9 | 609 | 309 | 0.5073891625615764 |
+| omitted | 26 | 2017 | 1040 | 0.5156172533465543 |
+| test | 57 | 4488 | 2284 | 0.5089126559714795 |
+| test2 | 192 | 15440 | 7846 | 0.508160621761658 |
+| train | 176 | 13777 | 6946 | 0.5041736227045075 |
+| val | 64 | 5116 | 2576 | 0.5035183737294762 |
+
+- Total: 524 indexed sequences, 41447 frames, positive share 0.5066952976089946. All processed paths exist. All 524 `mnv3l-v1` C4 files pass validation and exactly match C1 frame IDs, offsets and labels.
+- The split CSV lists 526 sequences: 177 train and 193 test2; the index has 176 and 192 respectively. `20200831_FIRE_wc-n-mobo-c` has no offset-bearing filenames; `20250123_GilmanFire_tdllns-mobo-c` has a 150-byte archive. Both directories exist, so there are 526 raw directories but only 524 usable indexed sequences. No split file was changed.
+- The earlier 525 raw-folder audit is superseded by this direct count; directory existence does not establish usable frames. The 9 check sequences and 609 check frames are confirmed.
+
+## Final sprint execution (Ayush, Nov 16)
+
+- [x] A-1: validate real C1/C3/C4, reconcile sequence counts.
+- [ ] A-2/A-3: rescore six old validation runs and probe `mnv3l-v1`; preserve old metrics before rescoring.
+- [ ] A-4: archive and copy artifacts off the GPU host; a team Drive destination and teammate download confirmation remain unverified.
+- [ ] A-5: isolated fake-data smoke test, then PR #2 MobileNetV3 seed 0 recipe, validate/cache `mnv3l-v2` and score val; use the probe decision rule before more seeds.
+- [ ] A-6/A-7/A-8: use the encoder/sweep/detector handoffs when available; do not edit other owners' modules.
+- [ ] A-9: freeze validation settings before any held-out scoring. Final model list and N-3 operating points are dependencies; no test model selection.
+- [ ] A-10/A-11: real replay verification, backup video, source-grounded data/eval/app report section.
+
+The original Mac checkout's three untracked PDFs and Windows checkout's modified pre-commit hook are preserved. Execution uses separate Mac and Windows worktrees. The GPU branch was transferred via a Git bundle because noninteractive Windows Git credential storage failed. No protected files are edited and PR #2 is not merged without the required human reviews.
