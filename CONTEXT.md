@@ -1,5 +1,5 @@
 # SmokeSentry — Project Context
-_Last updated: 2026-11-16 (Ayush Gawai) — commit 84e61e2_
+_Last updated: 2026-11-16 (Ayush Gawai) — commit 4e2a532_
 
 <!--
 How to update (AGENTS.md rule 11): every commit that changes anything outside this file must also
@@ -9,6 +9,7 @@ real short sha. Results are copied from runs/*/metrics_*.json only, never typed 
 -->
 
 ## Current state
+- Nov 16: A-1/A-2/A-3 verified on the GPU. Old models have weak ranking signal; no working temporal comparison yet. PR #2 remains unmerged; use the isolated `ag/final-sprint` checkout. A-5 seed 0 is running after a CUDA fake-data MIL smoke test.
 - Fake data: `python scripts/smoke_test.py` passes every step from a fresh clone (docs/SMOKE_TEST.md); CI runs tests + the rule-11 check on every push and PR.
 - Real data (2026-10-26, on the GPU machine (Ayush's workstation; ask Ayush for access); runs and index live only there): FIgLib download/index/stats, MIL encoder, five temporal val runs, Grad-CAM on the check set, YOLO11s on D-Fire all finished.
 - Problem: the val results collapse to always-positive (Known issues), so they do not compare models yet. Diagnostics tooling + training fixes are in PR `nc/diagnostics`; the GPU runs are `scripts/run_diagnostics.md`.
@@ -87,7 +88,8 @@ rebased commit, listed under the PR's Commits tab.
 
 | Date | Author | Commit | What changed |
 |---|---|---|---|
-| 2026-11-16 | Ayush Gawai | pending | A-2: rescored all six old validation runs with diagnostics and plots; preserved prior metrics and generated C8-derived summary. |
+| 2026-11-16 | Ayush Gawai | pending | A-3: recorded train/validation linear-probe diagnostics and the below-0.55 decision-rule branch; identified M-3/N-2/N-6 handoffs. |
+| 2026-11-16 | Ayush Gawai | 4e2a532 | A-2: rescored all six old validation runs with diagnostics and plots; preserved prior metrics and generated C8-derived summary. |
 | 2026-11-16 | Ayush Gawai | 84e61e2 | A-1: verified C1/C3 and all 524 real feature caches; reconciled 526 split rows versus 524 usable sequences; logged sprint execution checklist and unresolved handoffs. |
 | 2026-10-27 | Naman Chheda | pending | scripts/run_diagnostics.md: GPU-machine steps for Ayush (rescore v1 val runs, linear probe, mnv3l-v2 encoder, temporal T4 heads with temporal_input=both, val eval with plots) and where each number goes in FOR THE REPORT. |
 | 2026-10-27 | Naman Chheda | 98832b5 | scripts/linear_probe.py: logistic regression on max/mean-pooled C4 features, train -> val ROC-AUC/AP (configs/probe.yaml). tests/test_diagnostics.py: hand-computed AUC/AP/always-positive F1, alarm-sweep and skip regressions, D-G. |
@@ -221,7 +223,7 @@ Source: GPU `runs/sprint-audit-20261116/data_facts.json`, generated against C1 a
 
 - [x] A-1: validate real C1/C3/C4, reconcile sequence counts.
 - [x] A-2: rescore six old validation runs; preserve original metrics and generate plots/table.
-- [ ] A-3: record the completed `mnv3l-v1` probe and decision rule.
+- [x] A-3: record the completed `mnv3l-v1` probe and decision rule.
 - [ ] A-4: archive and copy artifacts off the GPU host; a team Drive destination and teammate download confirmation remain unverified.
 - [ ] A-5: isolated fake-data smoke test, then PR #2 MobileNetV3 seed 0 recipe, validate/cache `mnv3l-v2` and score val; use the probe decision rule before more seeds.
 - [ ] A-6/A-7/A-8: use the encoder/sweep/detector handoffs when available; do not edit other owners' modules.
@@ -244,3 +246,14 @@ A-2 complete locally and on the GPU. Sources below are the rescored C8 files; or
 | `runs/temporal-none-mnv3l-v1-T1-s0-20261026/metrics_val.json` | 0.5602839811463785 | 0.5575122785871699 | 0.6697867914716589 | 0.6697867914716589 | 0.75 | 1 | 1.50170114582926 |
 
 A-2 plots are in each run's `plots_val/`; the generated tables are `runs/tables_val.csv` and `.md`. All five temporal models still equal always-positive F1 at 0.5. No model comparison is claimed.
+
+## Linear probe decision (A-3, Nov 16)
+
+Source: `runs/probe-mnv3l-v1-20261116/probe_val.json`; train only fit, validation only scoring.
+
+| pooling | train ROC-AUC | val ROC-AUC | val AP |
+|---|---|---|---|
+| max | 0.8516979047813185 | 0.5475667273927716 | 0.5445827096989113 |
+| mean | 0.8919004198395528 | 0.5692629114295495 | 0.559722646609635 |
+
+The max-pool probe is below the sprint rule's 0.55 boundary: features carry weak transferable signal. C1/C3/C4 alignment checks passed. Proceed with the prescribed PR #2 seed-0 encoder retrain; prioritize DINOv2 frozen once M-3 is available. N-6 fallback flags and N-2 sweep launcher are not present in the fetched branches. This is the execution recommendation; no teammate approval or group-chat post is claimed.
