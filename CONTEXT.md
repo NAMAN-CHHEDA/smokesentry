@@ -1,5 +1,5 @@
 # SmokeSentry — Project Context
-_Last updated: 2026-11-16 (Ayush Gawai) — commit d2c36a2_
+_Last updated: 2026-11-16 (Ayush Gawai) — commit 4949161_
 
 <!--
 How to update (AGENTS.md rule 11): every commit that changes anything outside this file must also
@@ -90,7 +90,8 @@ rebased commit, listed under the PR's Commits tab.
 
 | Date | Author | Commit | What changed |
 |---|---|---|---|
-| 2026-11-16 | Ayush Gawai | pending | A-10: fix saved-alarm replay behavior, missing-file handling and input validation; add real-shape/JS regressions and README steps; verify 241 real replay messages. Browser/final overlays remain pending. |
+| 2026-11-16 | Ayush Gawai | pending | A-4: verified and uploaded old GPU artifacts to private Drive with chunk manifests and restore guide; recorded durable model queue and off-host copier. Team access and new-result uploads remain incomplete. |
+| 2026-11-16 | Ayush Gawai | 4949161 | A-10: fix saved-alarm replay behavior, missing-file handling and input validation; add real-shape/JS regressions and README steps; verify 241 real replay messages. Browser/final overlays remain pending. |
 | 2026-11-16 | Ayush Gawai | d2c36a2 | A-9: reuse frozen validation operating points on held-out splits; regression tests and quickstart/smoke-test callers; full CPU checks pass. Final real test evaluation remains gated. |
 | 2026-11-16 | Ayush Gawai | 4929dc1 | A-3: recorded train/validation linear-probe diagnostics and the below-0.55 decision-rule branch; identified M-3/N-2/N-6 handoffs. |
 | 2026-11-16 | Ayush Gawai | 4e2a532 | A-2: rescored all six old validation runs with diagnostics and plots; preserved prior metrics and generated C8-derived summary. |
@@ -226,9 +227,9 @@ Source: GPU `runs/sprint-audit-20261116/data_facts.json`, generated against C1 a
 - [x] A-1: validate real C1/C3/C4, reconcile sequence counts.
 - [x] A-2: rescore six old validation runs; preserve original metrics and generate plots/table.
 - [x] A-3: record the completed `mnv3l-v1` probe and decision rule.
-- [ ] A-4: archive and copy artifacts off the GPU host; a team Drive destination and teammate download confirmation remain unverified.
+- [ ] A-4: old artifacts are checksum-verified locally and uploaded to a verified private Drive backup; team-folder access/download confirmation remains unverified.
 - [ ] A-5: isolated fake-data smoke test, then PR #2 MobileNetV3 seed 0 recipe, validate/cache `mnv3l-v2` and score val; use the probe decision rule before more seeds.
-- [ ] A-6/A-7/A-8: use the encoder/sweep/detector handoffs when available; do not edit other owners' modules.
+- [ ] A-6/A-7/A-8: durable GPU jobs are queued using existing public module entry points. No other owner's source was edited. A-7 encoder-family choice remains provisional.
 - [ ] A-9: freeze validation settings before any held-out scoring. Final model list and N-3 operating points are dependencies; no test model selection.
 - [ ] A-10/A-11: real replay verification, backup video, source-grounded data/eval/app report section.
 
@@ -272,3 +273,93 @@ Verified: `ruff check .` passed; `pytest -q` reported 168 passed in 71.19 s; `py
 - Verification: 168 CPU tests and Ruff pass; end-to-end fake smoke passes; `runs/sprint-audit-20261116/real_replay_api_check.json` records real C1/C5/JPEG requests and all 241 WebSocket messages across three fires. Images are 1040 x 1856, tile vectors have length 45. This fixture uses the legacy collapsed encoder only to verify replay plumbing, not to claim a final model.
 - Candidates chosen from processed images and C1 gaps before model-output inspection: `20190930_FIRE_om-s-mobo-c` (developing plume), `20180827_Holyflareup_sp-e-mobo-c` (pre-ignition low cloud), `20190716_Riverfire_rm-w-mobo-c` (120-second interval). Agent visual selection, pending team confirmation.
 - Final C6/C7, best-model selection, browser visual QA and 60-second UI recording remain incomplete. CUA returned “The browser access host is unavailable”; HTTP/WebSocket checks do not replace visual verification.
+
+## Artifact backup (A-4, verified Nov 16)
+
+The accessible account had no discoverable team SmokeSentry folder. Created [private SmokeSentry backup](https://drive.google.com/drive/folders/1rvTKekOHFrF5ZgKQZ_5N_aa0RIkPb4RD), owned by the connected Gmail account. No sharing permissions changed. **A-4 team access is incomplete:** Manav/Naman download confirmations and the intended shared-folder destination are still unresolved.
+
+The old snapshot contains all legacy run folders/checkpoints/Grad-CAM files, C1/C3/stats, configs, committed split CSV, all 524 `mnv3l-v1` feature files plus SHA sidecars and metadata, raw box CSVs, and a processed-frame manifest with the exact preprocess command. JPEGs are excluded from the large snapshot. All 11 feature archives and the run/index archive passed local SHA-256 transfer and archive CRC checks. All 524 sidecars match the actual legacy encoder checkpoint SHA-256. Drive readback verified uploaded IDs, sizes and parent folder; no Drive download/hash roundtrip or teammate restore is claimed.
+
+The bridge has a 100 MB per-file limit, so archives are divided into pieces below that limit with SHA-256 manifests. The restore guide describes reassembly. The metadata supplement includes annotation CSVs and exact GPU operator scripts. The v2 operation archive supersedes v1 for the queued sweep's partial/failure reporting. The Mac worktree and backup staging were moved from temporary folders to persistent sibling folders `smokesentry-final-sprint` and `SmokeSentry-Sprint-20261116`.
+
+Each row is one uploaded artifact. Date and owner identify the authorized task, with execution by the coding agent. New GPU training results are not included in this old snapshot.
+
+| date | owner | artifact / id | bytes | Drive path |
+|---|---|---|---|---|
+| 2026-11-16 | Ayush / agent | `runs-index-configs-20261116.zip.001` / `1uSkBFsnSxFhVU1-j5WPE3L_DzMEfHo6c` | 94371840 | [file](https://drive.google.com/file/d/1uSkBFsnSxFhVU1-j5WPE3L_DzMEfHo6c/view?usp=drivesdk) |
+| 2026-11-16 | Ayush / agent | `runs-index-configs-20261116.zip.002` / `1e-08_eJW6KZOv4iqUMjg9iAFiVr0QGRs` | 72310591 | [file](https://drive.google.com/file/d/1e-08_eJW6KZOv4iqUMjg9iAFiVr0QGRs/view?usp=drivesdk) |
+| 2026-11-16 | Ayush / agent | `runs-index-configs-parts.json` / `112LZQUaaMdD06CItc-WrWKgvpdrGRc4d` | 495 | [file](https://drive.google.com/file/d/112LZQUaaMdD06CItc-WrWKgvpdrGRc4d/view?usp=drivesdk) |
+| 2026-11-16 | Ayush / agent | `probe_val.json` / `1c99dd1Hdio6aNhul7n__8v9GtZTRZw0_` | 996 | [file](https://drive.google.com/file/d/1c99dd1Hdio6aNhul7n__8v9GtZTRZw0_/view?usp=drivesdk) |
+| 2026-11-16 | Ayush / agent | `features-mnv3l-v1-part01.zip.001` / `1l2mqy2NaR4pHJqrOsPZz3mvmEFuVmNZs` | 94371840 | [file](https://drive.google.com/file/d/1l2mqy2NaR4pHJqrOsPZz3mvmEFuVmNZs/view?usp=drivesdk) |
+| 2026-11-16 | Ayush / agent | `features-mnv3l-v1-part01.zip.002` / `19XPisvXZaRQKd3xCeWKTQj72FmluqsFq` | 94371840 | [file](https://drive.google.com/file/d/19XPisvXZaRQKd3xCeWKTQj72FmluqsFq/view?usp=drivesdk) |
+| 2026-11-16 | Ayush / agent | `features-mnv3l-v1-part01.zip.003` / `1igvSEi9jCattdEpJcMiudX26dVbTOySb` | 94371840 | [file](https://drive.google.com/file/d/1igvSEi9jCattdEpJcMiudX26dVbTOySb/view?usp=drivesdk) |
+| 2026-11-16 | Ayush / agent | `features-mnv3l-v1-part01.zip.004` / `1k0XMt6hCbMhZ0Go_nEYaRsqpYCEHcuYZ` | 8632278 | [file](https://drive.google.com/file/d/1k0XMt6hCbMhZ0Go_nEYaRsqpYCEHcuYZ/view?usp=drivesdk) |
+| 2026-11-16 | Ayush / agent | `features-mnv3l-v1-part01.zip.parts.json` / `1ngrm-NhXyydrJs7XmwmUSetDc2u6gbFK` | 827 | [file](https://drive.google.com/file/d/1ngrm-NhXyydrJs7XmwmUSetDc2u6gbFK/view?usp=drivesdk) |
+| 2026-11-16 | Ayush / agent | `features-mnv3l-v1-part02.zip.001` / `1wixDRRvbX7LeJgYHPx_KCJdr91yVr_fX` | 94371840 | [file](https://drive.google.com/file/d/1wixDRRvbX7LeJgYHPx_KCJdr91yVr_fX/view?usp=drivesdk) |
+| 2026-11-16 | Ayush / agent | `features-mnv3l-v1-part02.zip.002` / `1PfTLWLs4SaBMjDTDLgC3xQPIGk4CtqRf` | 94371840 | [file](https://drive.google.com/file/d/1PfTLWLs4SaBMjDTDLgC3xQPIGk4CtqRf/view?usp=drivesdk) |
+| 2026-11-16 | Ayush / agent | `features-mnv3l-v1-part02.zip.003` / `183i86rIeYxK-r1rK1_3PshvTNPK4LxcV` | 94371840 | [file](https://drive.google.com/file/d/183i86rIeYxK-r1rK1_3PshvTNPK4LxcV/view?usp=drivesdk) |
+| 2026-11-16 | Ayush / agent | `features-mnv3l-v1-part02.zip.004` / `1dJKbKf31qfjpPAwnF7YdGLCaLAjdAp-e` | 32467538 | [file](https://drive.google.com/file/d/1dJKbKf31qfjpPAwnF7YdGLCaLAjdAp-e/view?usp=drivesdk) |
+| 2026-11-16 | Ayush / agent | `features-mnv3l-v1-part02.zip.parts.json` / `1_ylmmH_UnKNi3gf0uTJmGhcd7fj6X4DI` | 828 | [file](https://drive.google.com/file/d/1_ylmmH_UnKNi3gf0uTJmGhcd7fj6X4DI/view?usp=drivesdk) |
+| 2026-11-16 | Ayush / agent | `features-mnv3l-v1-part03.zip.001` / `1ed5ADAXb-_QDTn4Y303NQYotGB-y41r6` | 94371840 | [file](https://drive.google.com/file/d/1ed5ADAXb-_QDTn4Y303NQYotGB-y41r6/view?usp=drivesdk) |
+| 2026-11-16 | Ayush / agent | `features-mnv3l-v1-part03.zip.002` / `1dQlGbJtQOXery5k0fR-lOCb5vS_JxiNG` | 94371840 | [file](https://drive.google.com/file/d/1dQlGbJtQOXery5k0fR-lOCb5vS_JxiNG/view?usp=drivesdk) |
+| 2026-11-16 | Ayush / agent | `features-mnv3l-v1-part03.zip.003` / `1w-boRoVmz2hJ0vdAfVttUqG2Yqu5mwYG` | 94371840 | [file](https://drive.google.com/file/d/1w-boRoVmz2hJ0vdAfVttUqG2Yqu5mwYG/view?usp=drivesdk) |
+| 2026-11-16 | Ayush / agent | `features-mnv3l-v1-part03.zip.004` / `1tJ13nZuyqTK8yD_-oJ4CFdizPd1kBj6F` | 21775595 | [file](https://drive.google.com/file/d/1tJ13nZuyqTK8yD_-oJ4CFdizPd1kBj6F/view?usp=drivesdk) |
+| 2026-11-16 | Ayush / agent | `features-mnv3l-v1-part03.zip.parts.json` / `1tQ4JHUUrJy5fKmYGRKHoCH9KOUsnLD7X` | 828 | [file](https://drive.google.com/file/d/1tQ4JHUUrJy5fKmYGRKHoCH9KOUsnLD7X/view?usp=drivesdk) |
+| 2026-11-16 | Ayush / agent | `features-mnv3l-v1-part04.zip.001` / `1HKMM-Dk1WHdl3p50fsLwS7BcOmHTXjGZ` | 94371840 | [file](https://drive.google.com/file/d/1HKMM-Dk1WHdl3p50fsLwS7BcOmHTXjGZ/view?usp=drivesdk) |
+| 2026-11-16 | Ayush / agent | `features-mnv3l-v1-part04.zip.002` / `1Knlu9_fX2ZF-GIxZIuvqjqFt7QvL9DFl` | 94371840 | [file](https://drive.google.com/file/d/1Knlu9_fX2ZF-GIxZIuvqjqFt7QvL9DFl/view?usp=drivesdk) |
+| 2026-11-16 | Ayush / agent | `features-mnv3l-v1-part04.zip.003` / `1QX6Y5xSHGtrbz97p99RHmTH91d1Jq8Rp` | 94371840 | [file](https://drive.google.com/file/d/1QX6Y5xSHGtrbz97p99RHmTH91d1Jq8Rp/view?usp=drivesdk) |
+| 2026-11-16 | Ayush / agent | `features-mnv3l-v1-part04.zip.004` / `1FEK8uyeYuwHrs5iKjo0EhLLRwsQD17kk` | 22042337 | [file](https://drive.google.com/file/d/1FEK8uyeYuwHrs5iKjo0EhLLRwsQD17kk/view?usp=drivesdk) |
+| 2026-11-16 | Ayush / agent | `features-mnv3l-v1-part04.zip.parts.json` / `11i-iLjfszKaYuGTLtOjmCGqLWeJ631Nd` | 828 | [file](https://drive.google.com/file/d/11i-iLjfszKaYuGTLtOjmCGqLWeJ631Nd/view?usp=drivesdk) |
+| 2026-11-16 | Ayush / agent | `features-mnv3l-v1-part05.zip.001` / `178LYSsiFVD39w6HZivawF3PjLi4Wf_Zb` | 94371840 | [file](https://drive.google.com/file/d/178LYSsiFVD39w6HZivawF3PjLi4Wf_Zb/view?usp=drivesdk) |
+| 2026-11-16 | Ayush / agent | `features-mnv3l-v1-part05.zip.002` / `1Zc52Pcxs3r6usLEVNwUeiyCuhJP-XFh-` | 94371840 | [file](https://drive.google.com/file/d/1Zc52Pcxs3r6usLEVNwUeiyCuhJP-XFh-/view?usp=drivesdk) |
+| 2026-11-16 | Ayush / agent | `features-mnv3l-v1-part05.zip.003` / `1_MLcRauvz70zB67h2oBEkizh-9g49rOw` | 94371840 | [file](https://drive.google.com/file/d/1_MLcRauvz70zB67h2oBEkizh-9g49rOw/view?usp=drivesdk) |
+| 2026-11-16 | Ayush / agent | `features-mnv3l-v1-part05.zip.004` / `1qa6joI3RuwmCL7U5QGTAvTvWAznbAn40` | 19598631 | [file](https://drive.google.com/file/d/1qa6joI3RuwmCL7U5QGTAvTvWAznbAn40/view?usp=drivesdk) |
+| 2026-11-16 | Ayush / agent | `features-mnv3l-v1-part05.zip.parts.json` / `1LPdPdsQAosdaFgKS7OJcdzYugaADLUOV` | 828 | [file](https://drive.google.com/file/d/1LPdPdsQAosdaFgKS7OJcdzYugaADLUOV/view?usp=drivesdk) |
+| 2026-11-16 | Ayush / agent | `features-mnv3l-v1-part06.zip.001` / `1dwTNF7P5V8Yqf0XYkIEj1iDHaIjqP_2c` | 94371840 | [file](https://drive.google.com/file/d/1dwTNF7P5V8Yqf0XYkIEj1iDHaIjqP_2c/view?usp=drivesdk) |
+| 2026-11-16 | Ayush / agent | `features-mnv3l-v1-part06.zip.002` / `1ZR-PVQrNrGTxBlVnG0QE8Pjmc1wSqCCu` | 94371840 | [file](https://drive.google.com/file/d/1ZR-PVQrNrGTxBlVnG0QE8Pjmc1wSqCCu/view?usp=drivesdk) |
+| 2026-11-16 | Ayush / agent | `features-mnv3l-v1-part06.zip.003` / `1pZK_xJSM69XNz00fuo6BjYQrJLVELjbC` | 94371840 | [file](https://drive.google.com/file/d/1pZK_xJSM69XNz00fuo6BjYQrJLVELjbC/view?usp=drivesdk) |
+| 2026-11-16 | Ayush / agent | `features-mnv3l-v1-part06.zip.004` / `12AZzC5gzzY2wJSVrO_iI5frnnSKF0KNc` | 9037223 | [file](https://drive.google.com/file/d/12AZzC5gzzY2wJSVrO_iI5frnnSKF0KNc/view?usp=drivesdk) |
+| 2026-11-16 | Ayush / agent | `features-mnv3l-v1-part06.zip.parts.json` / `18YzyRh8VzGMvgatASeQodUMTTJj9IdJ_` | 827 | [file](https://drive.google.com/file/d/18YzyRh8VzGMvgatASeQodUMTTJj9IdJ_/view?usp=drivesdk) |
+| 2026-11-16 | Ayush / agent | `ayush_report_section_DRAFT.md` / `1BzpW1RSUgi7AoDgp9m5WQ4eB4i0GLKdt` | 11064 | [file](https://drive.google.com/file/d/1BzpW1RSUgi7AoDgp9m5WQ4eB4i0GLKdt/view?usp=drivesdk) |
+| 2026-11-16 | Ayush / agent | `ayush_slides_DRAFT.md` / `1FwmNn1jSW2E_vw3RZMs5HC1phcKnboOP` | 5613 | [file](https://drive.google.com/file/d/1FwmNn1jSW2E_vw3RZMs5HC1phcKnboOP/view?usp=drivesdk) |
+| 2026-11-16 | Ayush / agent | `features-mnv3l-v1-part07.zip.001` / `1FhJgDv_uWalZBiKWdLtblJmInrb3xhoE` | 94371840 | [file](https://drive.google.com/file/d/1FhJgDv_uWalZBiKWdLtblJmInrb3xhoE/view?usp=drivesdk) |
+| 2026-11-16 | Ayush / agent | `features-mnv3l-v1-part07.zip.002` / `13J2ypPVz5jgqobIbd6gFo3FeBb4rBpzH` | 94371840 | [file](https://drive.google.com/file/d/13J2ypPVz5jgqobIbd6gFo3FeBb4rBpzH/view?usp=drivesdk) |
+| 2026-11-16 | Ayush / agent | `features-mnv3l-v1-part07.zip.003` / `1owMzO2rr5ZtCw1GcNbMw_smW09ebhTRV` | 94371840 | [file](https://drive.google.com/file/d/1owMzO2rr5ZtCw1GcNbMw_smW09ebhTRV/view?usp=drivesdk) |
+| 2026-11-16 | Ayush / agent | `features-mnv3l-v1-part07.zip.004` / `1LREzl5IR5O5-N7bPKUc21gI4_TUHGctx` | 12696806 | [file](https://drive.google.com/file/d/1LREzl5IR5O5-N7bPKUc21gI4_TUHGctx/view?usp=drivesdk) |
+| 2026-11-16 | Ayush / agent | `features-mnv3l-v1-part07.zip.parts.json` / `1igYv4hxU7uwKSadao9YH2WR7zSVDD7Iw` | 828 | [file](https://drive.google.com/file/d/1igYv4hxU7uwKSadao9YH2WR7zSVDD7Iw/view?usp=drivesdk) |
+| 2026-11-16 | Ayush / agent | `features-mnv3l-v1-part08.zip.001` / `1EOVrK7_6ntdqGmwtItcYIRvejMMbXBep` | 94371840 | [file](https://drive.google.com/file/d/1EOVrK7_6ntdqGmwtItcYIRvejMMbXBep/view?usp=drivesdk) |
+| 2026-11-16 | Ayush / agent | `features-mnv3l-v1-part08.zip.002` / `1Le2XNRoi-r4VVkOb-pb55VqpSQiKq0ah` | 94371840 | [file](https://drive.google.com/file/d/1Le2XNRoi-r4VVkOb-pb55VqpSQiKq0ah/view?usp=drivesdk) |
+| 2026-11-16 | Ayush / agent | `features-mnv3l-v1-part08.zip.003` / `1wacv6l8bOyxlfaAkLNzIh03Mk64Kz36N` | 94371840 | [file](https://drive.google.com/file/d/1wacv6l8bOyxlfaAkLNzIh03Mk64Kz36N/view?usp=drivesdk) |
+| 2026-11-16 | Ayush / agent | `features-mnv3l-v1-part08.zip.004` / `1ruFfC9iG81QTxH0v5-mPPZ1SEIxyzM-p` | 22225083 | [file](https://drive.google.com/file/d/1ruFfC9iG81QTxH0v5-mPPZ1SEIxyzM-p/view?usp=drivesdk) |
+| 2026-11-16 | Ayush / agent | `features-mnv3l-v1-part08.zip.parts.json` / `1LXVFyLsB0YWuQ0LzK76EvHLeojZ1LnjM` | 828 | [file](https://drive.google.com/file/d/1LXVFyLsB0YWuQ0LzK76EvHLeojZ1LnjM/view?usp=drivesdk) |
+| 2026-11-16 | Ayush / agent | `features-mnv3l-v1-part09.zip.001` / `1a7tK8PiAJVmkEmMBOYxav0yYsTi4cUO_` | 94371840 | [file](https://drive.google.com/file/d/1a7tK8PiAJVmkEmMBOYxav0yYsTi4cUO_/view?usp=drivesdk) |
+| 2026-11-16 | Ayush / agent | `features-mnv3l-v1-part09.zip.002` / `1BilQ4rD5VjuGvUxsPn8KrTXD1BYf5baU` | 94371840 | [file](https://drive.google.com/file/d/1BilQ4rD5VjuGvUxsPn8KrTXD1BYf5baU/view?usp=drivesdk) |
+| 2026-11-16 | Ayush / agent | `features-mnv3l-v1-part09.zip.003` / `148NCo3aiZRFDTGpm475U_SBl-Jbvkeek` | 94371840 | [file](https://drive.google.com/file/d/148NCo3aiZRFDTGpm475U_SBl-Jbvkeek/view?usp=drivesdk) |
+| 2026-11-16 | Ayush / agent | `features-mnv3l-v1-part09.zip.004` / `1cw6l3r3jmUMmE0dUuT7mpT-eoor6O_Vp` | 24765180 | [file](https://drive.google.com/file/d/1cw6l3r3jmUMmE0dUuT7mpT-eoor6O_Vp/view?usp=drivesdk) |
+| 2026-11-16 | Ayush / agent | `features-mnv3l-v1-part09.zip.parts.json` / `1ha7Ujzp4t6HoaBNugFCY9XqgcPw4AT0B` | 828 | [file](https://drive.google.com/file/d/1ha7Ujzp4t6HoaBNugFCY9XqgcPw4AT0B/view?usp=drivesdk) |
+| 2026-11-16 | Ayush / agent | `features-mnv3l-v1-part10.zip.001` / `18D3XavKCkVxQjqfMJjOPkrOAF3ySy3iq` | 94371840 | [file](https://drive.google.com/file/d/18D3XavKCkVxQjqfMJjOPkrOAF3ySy3iq/view?usp=drivesdk) |
+| 2026-11-16 | Ayush / agent | `features-mnv3l-v1-part10.zip.002` / `186Vo7Hbj6XqGTMEYRhzpaQ_Bozhb1GEj` | 94371840 | [file](https://drive.google.com/file/d/186Vo7Hbj6XqGTMEYRhzpaQ_Bozhb1GEj/view?usp=drivesdk) |
+| 2026-11-16 | Ayush / agent | `features-mnv3l-v1-part10.zip.003` / `1V_8VzrlfUHsgUZtFE15eP_LuMwwb4Mxd` | 94371840 | [file](https://drive.google.com/file/d/1V_8VzrlfUHsgUZtFE15eP_LuMwwb4Mxd/view?usp=drivesdk) |
+| 2026-11-16 | Ayush / agent | `features-mnv3l-v1-part10.zip.004` / `1BUCW7zLHFivS78u1RqcdLYoYpcsxPqDx` | 28245388 | [file](https://drive.google.com/file/d/1BUCW7zLHFivS78u1RqcdLYoYpcsxPqDx/view?usp=drivesdk) |
+| 2026-11-16 | Ayush / agent | `features-mnv3l-v1-part10.zip.parts.json` / `1yofPiMJePbrx_ZKc2eMTIgF0XTUNd-Xr` | 828 | [file](https://drive.google.com/file/d/1yofPiMJePbrx_ZKc2eMTIgF0XTUNd-Xr/view?usp=drivesdk) |
+| 2026-11-16 | Ayush / agent | `features-mnv3l-v1-part11.zip.001` / `1fLhq2OkjifWpSKzhZpJ3JuAmQEqpc8mN` | 94371840 | [file](https://drive.google.com/file/d/1fLhq2OkjifWpSKzhZpJ3JuAmQEqpc8mN/view?usp=drivesdk) |
+| 2026-11-16 | Ayush / agent | `features-mnv3l-v1-part11.zip.002` / `15f7_3lgJCvhU8W6h_vgTJNbZorBy5URg` | 56076269 | [file](https://drive.google.com/file/d/15f7_3lgJCvhU8W6h_vgTJNbZorBy5URg/view?usp=drivesdk) |
+| 2026-11-16 | Ayush / agent | `features-mnv3l-v1-part11.zip.parts.json` / `1XaYHa7QxCUqV1T9R2JqGhInlQzSy2TJO` | 486 | [file](https://drive.google.com/file/d/1XaYHa7QxCUqV1T9R2JqGhInlQzSy2TJO/view?usp=drivesdk) |
+| 2026-11-16 | Ayush / agent | `RESTORE_GUIDE.md` / `1waG6RPZFM1Mo7TysJ5etBrmd_BDa0lap` | 2599 | [file](https://drive.google.com/file/d/1waG6RPZFM1Mo7TysJ5etBrmd_BDa0lap/view?usp=drivesdk) |
+| 2026-11-16 | Ayush / agent | `ayush_slides_DRAFT.pptx` / `1yikehZLBss0qD8NTOpmYPllBaI233W7f` | 646598 | [file](https://docs.google.com/presentation/d/1yikehZLBss0qD8NTOpmYPllBaI233W7f/edit?usp=drivesdk&ouid=104188004537407613399&rtpof=true&sd=true) |
+| 2026-11-16 | Ayush / agent | `metadata-supplement.zip` / `173umSeM00BPx4xFqiV6wIBpMjBNEeTEE` | 254301 | [file](https://drive.google.com/file/d/173umSeM00BPx4xFqiV6wIBpMjBNEeTEE/view?usp=drivesdk) |
+| 2026-11-16 | Ayush / agent | `backup_integrity_check.json` / `1cNh0JTYWxbDn0_4Ky_Iw-N-PttZyAEhX` | 204 | [file](https://drive.google.com/file/d/1cNh0JTYWxbDn0_4Ky_Iw-N-PttZyAEhX/view?usp=drivesdk) |
+| 2026-11-16 | Ayush / agent | `queued-operations-20261116.zip` / `1mpIKpXVnca2Ti1XYUvTUntqtg7a9UBkn` | 7745 | [file](https://drive.google.com/file/d/1mpIKpXVnca2Ti1XYUvTUntqtg7a9UBkn/view?usp=drivesdk) |
+| 2026-11-16 | Ayush / agent | `data_facts_verified_20261116.json` / `1P9W3HBjiPGxXm9mFe9Gs-5Bp35awXshD` | 2561 | [file](https://drive.google.com/file/d/1P9W3HBjiPGxXm9mFe9Gs-5Bp35awXshD/view?usp=drivesdk) |
+| 2026-11-16 | Ayush / agent | `queued-operations-20261116-v2.zip` / `112mlXmKAVawi0AT4LdwmA19JbUgNpra_` | 7813 | [file](https://drive.google.com/file/d/112mlXmKAVawi0AT4LdwmA19JbUgNpra_/view?usp=drivesdk) |
+
+## Durable GPU queue (running/queued, not finished results)
+
+- A-5: `python -m smokesentry.encoder.train --config mnv3l supervision=mil batch_frames=4 num_workers=0 seed=0`, from base `839838f`; up to 20 epochs, AP selection, patience 6 and min-positive offset 180 s from the existing config. CUDA fake-data MIL smoke passed first in a separate run root. The full run is `encoder-mnv3l-s0-20261116`; it will extract validated `mnv3l-v2` and score validation only.
+- A-8 follows A-5: existing D-Fire weights, no FIgLib training, predictions for val/check/test, then check-only box AP using public CSV annotations. Output run is `det-yolo11s-dfire-figlib-s0-20261116`. This uses a small operator adapter around existing conversion functions because the conversion CLI's annotation loader is unimplemented. No detector source was edited and no test C8 is queued.
+- A-6 frozen follows A-8: existing `--config dinov2s_frozen` image-based MIL trainer, seed 0, batch 4, workers 0, same PR #2 training recipe. It smoke-tests first, trains the existing head on real images, then writes `dinov2s-frozen-v1`, validation C8 and a linear probe. This is slower than M-3's planned cache-head optimization but does not require changing Manav's modules. FT4 and further encoder seeds remain pending.
+- A-7 follows A-6: the operator driver uses existing temporal train/predict/eval functions, with a checked 30-configuration E2 command list (10 configurations x 3 temporal seeds). It proceeds only if an encoder passes the sprint's ROC-AUC/AP ranking screens and differs from the exact always-positive fixed-F1 result. The encoder choice uses available seed-0 validation AP and is explicitly provisional until the E1 seed comparison. It then selects E3/E4 settings using three-seed validation AP and can run the best four settings on another qualifying cache. It writes `runs/sweep_manifest.csv`, records failed and infeasible-alarm runs, and never scores test. If no encoder passes, it records the honest-negative-result fallback instead of spending GPU time on an unsupported comparison. This does not claim N-2's official launcher is merged or that seed noise is known.
+- Status is in `runs/sprint-audit-20261116/a5_state.json`, `a8_state.json`, `a6_state.json`, `a7_state.json`; logs and exit markers are in the GPU project's `logs/sprint-a*.{out.log,err.log,exit}`. Jobs survive SSH disconnects, and a process-scoped idle-sleep request remains active until the queue ends. It does not change display or global power settings. A reboot would require restarting unfinished commands; training checkpoints support resume.
+- A separate Mac copier waits for each completed stage and copies run folders, successful-stage feature caches, logs and status off-host into `future-output/` in the backup staging folder. It prevents Mac idle sleep while active and retries transfer disconnects. Its success/failure/negative-exit self-checks passed. New outputs are **not automatically uploaded to Drive**; the current Drive snapshot is explicitly the old artifacts plus drafts. Do not run a second copy of the GPU jobs while the recorded queue is alive.
+
+Windows had a broken Torchvision install whose compiled operators would not import. A fresh copy of the same required `torchvision==0.29.1+cu130` was installed in an isolated operator dependency directory, preserving the old environment. CUDA NMS and MobileNet construction passed there. Torch is `2.14.1+cu130`. Windows CPU verification with GPU hidden passed Ruff and 156 tests for the A-9 code snapshot; Mac verification and GitHub CI additionally cover the A-10 app changes (168 tests).
