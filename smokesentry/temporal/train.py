@@ -73,23 +73,32 @@ def min_pos_offset(cfg: DictConfig) -> float | None:
     return None if labels is None else labels.get("min_pos_offset_s")
 
 
+def keep_rows(batch: dict, cfg: DictConfig, training: bool) -> torch.Tensor:
+    """[B] bool: rows that count toward the loss. With training=True, positives earlier than
+    labels.min_pos_offset_s are dropped (validation keeps every row)."""
+    if not training:
+        return torch.ones_like(batch["y"], dtype=torch.bool)
+    return loss_keep_mask(batch["y"], batch["offset_s"], min_pos_offset(cfg))
+
+
 def compute_loss(img_logit: torch.Tensor, tile_logit: torch.Tensor, batch: dict,
                  cfg: DictConfig, training: bool = False) -> torch.Tensor:
     """BCE(image, pos_weight_img) + tile_loss_weight * BCE(tiles with label >= 0,
     pos_weight_tile). img_logit [B], tile_logit [B, 45]. With training=True, positives earlier
-    than labels.min_pos_offset_s are left out of both terms (validation loss keeps them)."""
+    than labels.min_pos_offset_s are left out of both terms (validation loss keeps them).
+    A term with no rows is `logit.sum() * 0`, a zero that is still attached to the graph, so
+    backward() works (a bare zeros(()) has no grad_fn and raises)."""
     dev = img_logit.device
-    keep = (loss_keep_mask(batch["y"], batch["offset_s"], min_pos_offset(cfg)) if training
-            else torch.ones_like(batch["y"], dtype=torch.bool))
+    keep = keep_rows(batch, cfg, training)
     img_loss = (F.binary_cross_entropy_with_logits(
         img_logit[keep], batch["y"][keep].float(),
         pos_weight=torch.tensor(float(cfg.pos_weight_img), device=dev))
-        if keep.any() else img_logit.new_zeros(()))
+        if keep.any() else img_logit.sum() * 0.0)
     known = (batch["y_tiles"] >= 0) & keep[:, None]
     tile_loss = (F.binary_cross_entropy_with_logits(
         tile_logit[known], batch["y_tiles"][known].float(),
         pos_weight=torch.tensor(float(cfg.pos_weight_tile), device=dev))
-        if known.any() else img_logit.new_zeros(()))
+        if known.any() else tile_logit.sum() * 0.0)
     return img_loss + float(cfg.tile_loss_weight) * tile_loss
 
 
@@ -210,6 +219,8 @@ def train(cfg: DictConfig, data_root: str | Path | None = None,
                 if max_batches is not None and b >= max_batches:
                     break
                 batch = _to(batch, device)
+                if not keep_rows(batch, cfg, training=True).any():
+                    continue  # every row is an early positive: nothing to learn, no optimizer step
                 img_logit, tile_logit = model(batch["x"], batch["dt"])
                 loss = compute_loss(img_logit, tile_logit, batch, cfg, training=True)
                 opt.zero_grad(set_to_none=True)
@@ -221,7 +232,8 @@ def train(cfg: DictConfig, data_root: str | Path | None = None,
             sched.step()
             val_loss, val_f1, val_ap = evaluate(model, val_dl, cfg, device, max_batches)
             score = select_score(metric, val_ap, val_f1)
-            row = {"epoch": epoch, "train_loss": float(np.mean(losses)), "val_loss": val_loss,
+            row = {"epoch": epoch, "train_loss": float(np.mean(losses)) if losses else float("nan"),
+                   "val_loss": val_loss,
                    "val_ap": float("nan") if val_ap is None else val_ap, "val_f1": val_f1,
                    "lr": lr, "seconds": time.perf_counter() - t0}
             log.writerow(row)
