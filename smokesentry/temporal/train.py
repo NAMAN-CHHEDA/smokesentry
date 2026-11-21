@@ -108,6 +108,25 @@ def require_run_tag(cfg: DictConfig) -> None:
                          "does not overwrite or resume a run with other settings")
 
 
+def run_identity(cfg: DictConfig) -> dict[str, str]:
+    """The settings that make two runs "the same run" for skip / resume, as strings compared with
+    a saved config.yaml (utils.training_run). cfg.temporal_input must already be resolved.
+
+    Fallback flags join only when non-default, so runs started before those keys existed (no such
+    keys in their config.yaml) still resume and skip as before. Nested keys (labels.*) cannot be
+    looked up there; run_tag (in the run id prefix) covers them.
+    """
+    flags = {k: v for k, v in fallback_flags(cfg).items() if "." not in k}
+    return {
+        "temporal": str(cfg.temporal), "encoder_id": str(cfg.encoder_id),
+        "T": str(int(cfg.T)), "seed": str(int(cfg.seed)), "epochs": str(int(cfg.epochs)),
+        "aggregator": str(cfg.aggregator), "d": str(int(cfg.d)),
+        "lr": f"{float(cfg.lr):.8g}", "temporal_input": str(cfg.temporal_input),
+        "select_metric": str(cfg.get("select_metric", "ap")),
+        "pos_weight_img": f"{float(cfg.pos_weight_img):.8g}", **flags,
+    }
+
+
 def pairwise_rank_loss(logit: torch.Tensor, y: torch.Tensor) -> torch.Tensor:
     """Mean softplus(-(s_pos - s_neg)) over every (positive, negative) pair. logit [B], y [B].
 
@@ -219,17 +238,8 @@ def train(cfg: DictConfig, data_root: str | Path | None = None,
     if smoke_test:
         run, mode = paths.run_dir(run_id, runs_root), "new"
     else:
-        # Fallback flags join the identity only when non-default, so runs started before the
-        # flags existed (no such keys in their config.yaml) still resume and skip as before.
-        flags = {k: v for k, v in fallback_flags(cfg).items() if "." not in k}
-        run, mode = training_run(paths.runs_dir(runs_root), run_id, prefix, {
-            "temporal": str(cfg.temporal), "encoder_id": str(cfg.encoder_id),
-            "T": str(int(cfg.T)), "seed": str(int(cfg.seed)), "epochs": str(int(cfg.epochs)),
-            "aggregator": str(cfg.aggregator), "d": str(int(cfg.d)),
-            "lr": f"{float(cfg.lr):.8g}", "temporal_input": str(cfg.temporal_input),
-            "select_metric": metric, "pos_weight_img": f"{float(cfg.pos_weight_img):.8g}",
-            **flags,
-        }, force)
+        run, mode = training_run(paths.runs_dir(runs_root), run_id, prefix, run_identity(cfg),
+                                 force)
         if mode == "skip":
             return run
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")

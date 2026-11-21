@@ -1,5 +1,5 @@
 # SmokeSentry — Project Context
-_Last updated: 2026-11-21 (Naman Chheda) — commit 7ed87b3_
+_Last updated: 2026-11-21 (Naman Chheda) — commit edd3c03_
 
 <!--
 How to update (AGENTS.md rule 11): every commit that changes anything outside this file must also
@@ -48,6 +48,7 @@ D-Fire detector (`runs/det-yolo11s-dfire-s0/smokesentry_meta.json`, key `val_tes
 | Date | Decision | Why |
 |---|---|---|
 | 2026-11-21 | N-6 collapse fallbacks are config flags, all off by default: `balance_pre_post`, `rank_weight`, `image_pool` / `topk`, and `labels.min_pos_offset_s` for the offset sweep. A non-default flag needs `run_tag` | Sprint plan N-6. Run ids carry no flag values, so an untagged flagged run could overwrite or resume a run with other settings. The top-level flags join the resume identity only when non-default, so runs started before the flags existed still resume and skip |
+| 2026-11-21 | The sweep launcher scores every run with `run_eval --split val --tune-on-val` (plus `--baseline-run` when given), runs the commands in one process, and picks the "best" e2 configuration for e3/e4 by mean val AP over seeds from the manifest | The sprint plan lists `run_eval --split val --baseline-run`, but the baseline only matters with `--tune-on-val`, and that is what writes the val operating point (θ, k) the held-out evaluation (A-9) reuses. In-process avoids a torch import per command across ~30 runs. Val only: the launcher has no test option |
 | 2026-10-27 | Alarm (θ, k) sweep also tries θ = the tuned frame threshold; C8 reports `alarm.fires_detected`, `baseline_run`, `fa_cap` | The fixed 0.30–0.90 θ grid can lie above every score of a low-confidence model, so cfc-T2 had frame recall 1.0 at threshold 0.05 while no alarm could fire (tie-break then picked θ 0.90) |
 | 2026-10-27 | C8 gains an optional `diagnostics` block (ROC-AUC, AP, F1/P/R at 0.5, always-positive F1, p_smoke summaries) | F1 alone could not tell a collapsed model from a weak one; optional, so old metrics files stay valid |
 | 2026-10-27 | Encoder and temporal heads pick `best.pt` / early-stop by val average precision (`select_metric: ap`) | Tuned F1 on a ~50% positive split is maximized by always-positive, which rewarded collapse |
@@ -89,7 +90,8 @@ rebased commit, listed under the PR's Commits tab.
 
 | Date | Author | Commit | What changed |
 |---|---|---|---|
-| 2026-11-21 | Naman Chheda | pending | N-6 collapse fallbacks behind config flags (all off = the PR #2 recipe; an explicit all-off run is tested bit-identical to the default on fake data): balanced pre/post-ignition sampling (`balance_pre_post`), pairwise ranking loss (`rank_weight`), top-k tile-logit pooling (`image_pool=topk`, `topk`), larger offset via `labels.min_pos_offset_s`. `run_tag` is required for any non-default flag. scripts/run_fallbacks.md gives Ayush one command per flag on `mnv3l-v1`. Tests in test_windows, test_models_shapes, test_temporal_train. |
+| 2026-11-21 | Naman Chheda | pending | N-2 sweep launcher `scripts/run_e2.py` (+ `configs/sweep.yaml`): E2 (none T=1 plus lstm/gru/cfc x T 2/4/8), E3 (cfc +/- timespans, lstm +/- dt) and E4 (transformer vs mean vs max); per job train, predict (val), run_eval val --tune-on-val; skips finished jobs, records failures and carries on, upserts `runs/sweep_manifest.csv` (run_id, config, seed, val_ap, val_roc_auc, status); `--dry-run` prints the command list. `run_identity()` in temporal/train.py is now shared so the launcher and the trainer agree on what "the same run" means. tests/test_run_e2.py (fake data, CPU, both encoder sizes). |
+| 2026-11-21 | Naman Chheda | edd3c03 | N-6 collapse fallbacks behind config flags (all off = the PR #2 recipe; an explicit all-off run is tested bit-identical to the default on fake data): balanced pre/post-ignition sampling (`balance_pre_post`), pairwise ranking loss (`rank_weight`), top-k tile-logit pooling (`image_pool=topk`, `topk`), larger offset via `labels.min_pos_offset_s`. `run_tag` is required for any non-default flag. scripts/run_fallbacks.md gives Ayush one command per flag on `mnv3l-v1`. Tests in test_windows, test_models_shapes, test_temporal_train. |
 | 2026-11-21 | Naman Chheda | 7ed87b3 | Merged PR #11 (zero-loss fix) into `nc/diagnostics` (2fc8d81), then merged `main` (1fd88c8, Manav's M-1 CONTEXT.md commit) into it. The only conflict was CONTEXT.md; resolved by keeping our rows and Manav's M-1 facts. No code conflicts. |
 | 2026-11-20 | Manav Patel | 1fd88c8 | M-1: document PR #2 review status. Requested changes on PR #2 until PR #11 (or equivalent) lands the temporal empty-batch detached-loss fix. Encoder/config and optional contracts diagnostics reviewed; ruff pass; CI green; local pytest not independently rerun (no project venv / system deps broken). M-2 still blocked on A-4 Drive access; M-3 waits for the corrected baseline. |
 | 2026-11-19 | Naman Chheda | 1757822 | Fix zero-loss batch in `temporal/train.py`: when every row of a training batch is an early positive (`labels.min_pos_offset_s`), the empty loss term was a detached `zeros(())` and `loss.backward()` raised. Empty terms are now `logit.sum() * 0` (graph-attached), and the training loop skips such a batch with no optimizer step. `keep_rows()` helper; two regression tests in tests/test_temporal_train.py. |
@@ -137,6 +139,7 @@ rebased commit, listed under the PR's Commits tab.
 6. Manav: M-1 done (changes requested, fix now in the branch). Re-verify PR #2 and approve. Then M-2 when A-4 Drive access is available; M-3 after the corrected baseline is on main. Own `smokesentry/encoder/` and `configs/encoder/` from here.
 7. Mansi: review YOLO11s `det-yolo11s-dfire-s0` (on the GPU machine) and own the detector from here.
 8. All: status report by Wed Oct 28, 4:59 pm PT; every number from a C8 file or `docs/data_stats.md`.
+9. Ayush (A-7, once `nc/n2-n6-sweep-fallbacks` is merged): `python scripts/run_e2.py --encoder-id <encoder> --experiment e2 --dry-run`, read the plan, then run it with `--seeds 0`, then `--seeds 1 2`; `--experiment e3` and `e4` take the best e2 configuration from `runs/sweep_manifest.csv`. If the heads still collapse, `scripts/run_fallbacks.md` tries each N-6 flag.
 
 ## How to run
 ```bash
