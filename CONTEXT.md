@@ -1,5 +1,5 @@
 # SmokeSentry — Project Context
-_Last updated: 2026-10-27 14:10 PT (Naman Chheda) — commit e982b9c_
+_Last updated: 2026-11-20 PT (Manav Patel) — commit 4170b5a_
 
 <!--
 How to update (AGENTS.md rule 11): every commit that changes anything outside this file must also
@@ -11,7 +11,7 @@ real short sha. Results are copied from runs/*/metrics_*.json only, never typed 
 ## Current state
 - Fake data: `python scripts/smoke_test.py` passes every step from a fresh clone (docs/SMOKE_TEST.md); CI runs tests + the rule-11 check on every push and PR.
 - Real data (2026-10-26, on the GPU machine (Ayush's workstation; ask Ayush for access); runs and index live only there): FIgLib download/index/stats, MIL encoder, five temporal val runs, Grad-CAM on the check set, YOLO11s on D-Fire all finished.
-- Problem: the val results collapse to always-positive (Known issues), so they do not compare models yet. Diagnostics are next, before the status report (Wed Oct 28).
+- Problem: the val results collapse to always-positive (Known issues), so they do not compare models yet. Diagnostics tooling and training fixes are in open PR #2 (`nc/diagnostics`); Manav M-1 requested changes until the temporal empty-batch fix (PR #11) is included.
 - As of 2026-10-27 the real-data branch (PR #1) is rebased on main and squash-merged into main.
 - Open: masks are not public (encoder is MIL); design doc in the repo is still v1.0, the decisions below are not in it yet.
 
@@ -27,7 +27,7 @@ real short sha. Results are copied from runs/*/metrics_*.json only, never typed 
 |---|---|---|---|
 | Naman Chheda | repo setup (12.1), NC-1–NC-3 starter, smoke test + CONTEXT.md | main | merged PR #1 (real data) into main; next: diagnose the always-positive val results, design doc v1.1. The `mnv3l-v1` feature cache is on the GPU machine (Ayush's workstation; ask Ayush for access) |
 | Ayush Gawai | AG-0, AG-2–AG-7, real-data runs for the status report | `ag/real-data` | data, encoder, temporal, Grad-CAM, and D-Fire test mAP are done. Numbers are in FOR THE REPORT |
-| Manav Patel | MP-1–MP-3 | — | status-report MIL run is `encoder-mnv3l-s0-20261026` (early stop epoch 6, best val F1 in the table below) |
+| Manav Patel | M-1–M-8 | `manav/m1-pr2-review` | M-1 complete: PR #2 reviewed (CHANGES_REQUESTED). Encoder/configs OK; optional C8 diagnostics OK. Blocker: temporal empty-batch detached loss under `min_pos_offset_s=180` — wait for PR #11 (or equivalent) in the diagnostics baseline, then approve. M-2 blocked on A-4 Drive access. M-3 waits for the corrected merged baseline. Status-report MIL run remains `encoder-mnv3l-s0-20261026` (early stop epoch 6; val F1 in Results) |
 | Mansi Verma | MV-1–MV-3 | — | YOLO11s finished 60 epochs (`det-yolo11s-dfire-s0`). Test mAP is in FOR THE REPORT |
 
 ## Results so far
@@ -80,6 +80,7 @@ rebased commit, listed under the PR's Commits tab.
 
 | Date | Author | Commit | What changed |
 |---|---|---|---|
+| 2026-11-20 | Manav Patel | pending | M-1: document PR #2 review status. Requested changes on PR #2 until PR #11 (or equivalent) lands the temporal empty-batch detached-loss fix. Encoder/config and optional contracts diagnostics reviewed; ruff pass; CI green; local pytest not independently rerun (no project venv / system deps broken). M-2 still blocked on A-4 Drive access; M-3 waits for the corrected baseline. |
 | 2026-10-27 | Naman Chheda | pending | Fix CI rule-11 job: after a force-push the old tip is gone, so before..after was an invalid range; it now falls back to the commits the branch adds over the default branch. |
 | 2026-10-27 | Naman Chheda | e982b9c | Added docs/data_stats.md (split counts and per-split frame stats copied exactly from FOR THE REPORT; source: the GPU machine's index/stats.json). docs/data_notes.md answers the D-0 questions and lists the HPWREN quirks. |
 | 2026-10-27 | Naman Chheda | f025009 | CONTEXT.md after the rebase on main: GPU machine login/IP and absolute paths removed; main's smoke-test and Ayush's real-data entries merged; Current state rewritten; stale CI line removed; always-positive val issue logged. |
@@ -116,7 +117,7 @@ rebased commit, listed under the PR's Commits tab.
 2. Naman + Ayush: diagnose the always-positive val results (Known issues) before any of them go in the status report as a model comparison.
 3. Naman: replace the CODEOWNERS placeholders with real usernames and protect `main` (PRs only, 1 approval, CI must pass).
 4. Naman: design doc v1.1 PR with the decisions and fixes above (waiting on the v1.1 file).
-5. Manav: review the status-report MIL run `encoder-mnv3l-s0-20261026` (on the GPU machine, early stop epoch 6) and own the encoder from here.
+5. Manav: M-1 done (PR #2 CHANGES_REQUESTED). After Naman lands PR #11 into the diagnostics baseline and CI is green, approve PR #2. Then M-2 when A-4 Drive access is available; M-3 after the corrected baseline is on main. Own `smokesentry/encoder/` and `configs/encoder/` from here.
 6. Mansi: review YOLO11s `det-yolo11s-dfire-s0` (on the GPU machine) and own the detector from here.
 7. All: status report by Wed Oct 28, 4:59 pm PT; every number from a C8 file or `docs/data_stats.md`.
 
