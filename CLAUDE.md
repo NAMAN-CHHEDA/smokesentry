@@ -27,6 +27,13 @@ The full design is docs/SYSTEM_DESIGN.html. Read the sections named in your task
     same commit: add a Change log entry, and update Current state, Who is doing what,
     Results, Decisions, Known issues and Next steps where they changed. Read CONTEXT.md
     before starting any task.
+12. When you finish a feature end to end, merge a PR into main, or create something
+    teammates need to do their own work (a new script, command, config key, file format,
+    workflow or rule), record it in CONTEXT.md in that same PR. Say what it is, the exact
+    command to use it, who has to know and what they should do next, and update Current
+    state, Who is doing what and Next steps. A merge is an entry too: put its merge commit
+    sha in the Change log in the next commit (a commit cannot contain its own sha). Put
+    CONTEXT.md changes in the PR branch; never push them straight to main.
 
 ## Code style
 - Python 3.11, type hints on public functions, short docstrings that state tensor shapes.
@@ -37,4 +44,5 @@ The full design is docs/SYSTEM_DESIGN.html. Read the sections named in your task
 - ruff check .            (must pass)
 - pytest -q               (must pass)
 - Run the module once with --smoke-test on $SMOKESENTRY_DATA/fake.
+- If teammates need to know about it, CONTEXT.md says so (rule 12).
 - Summarize: files changed, what you ran, anything you were unsure about.
