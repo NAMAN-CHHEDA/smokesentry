@@ -68,6 +68,7 @@ def alarm_ttd_summary(df: pd.DataFrame, theta: float, k: int,
         "ttd_median_min": float(ttd.median()) if len(ttd) else None,
         "pttd_min": float(np.mean(pttd)) if len(per) else None,
         "n_fires_missed_alarm": int((~detected).sum()),
+        "n_fires_detected": int(detected.sum()),
     }
     for m in rate_minutes:
         rate = float(((ttd <= m).sum()) / len(per)) if len(per) else None

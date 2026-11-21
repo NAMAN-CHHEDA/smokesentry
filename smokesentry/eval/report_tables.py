@@ -24,6 +24,7 @@ METRICS = [
     "f1", "precision", "recall", "accuracy", "ttd_smokeynet_min", "n_fires_missed",
     "alarm.pttd_min", "alarm.ttd_mean_min", "alarm.detect_rate_2min", "alarm.detect_rate_5min",
     "alarm.fa_events", "alarm.fa_per_camera_hour", "cloud_fa_rate",
+    "diagnostics.roc_auc", "diagnostics.average_precision", "diagnostics.always_positive_f1",
 ]
 
 

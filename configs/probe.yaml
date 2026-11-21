@@ -1,0 +1,8 @@
+# Linear probe on cached C4 features (scripts/linear_probe.py). Answers one question:
+# do the tile features carry a frame-level smoke signal at all?
+poolings: [max, mean]       # pool the 45 tile vectors of a frame before the classifier
+C: 1.0                      # inverse L2 strength of sklearn LogisticRegression
+max_iter: 2000
+class_weight: null          # val/train are ~50% positive, so no reweighting
+max_train_frames: null      # subsample train frames (seeded) if memory is tight
+seed: 0

@@ -218,9 +218,15 @@ def make_steps(skip_pytest: bool) -> list[Callable[[Ctx], None]]:
                 raise RuntimeError("metrics not marked tuned_on=val")
             out.append(f"{split}: theta={m['alarm']['theta']} k={m['alarm']['k']}")
         sweep = pd.read_csv(run / "alarm_sweep_val.csv")
-        if len(sweep) != 13 * 3:
-            raise RuntimeError(f"sweep has {len(sweep)} rows, expected 39")
-        return f"39-point sweep; {', '.join(out)}"
+        if len(sweep) not in (13 * 3, 14 * 3):  # + the tuned frame threshold if off-grid
+            raise RuntimeError(f"sweep has {len(sweep)} rows, expected 39 or 42")
+        run_main(run_eval.main, ["--data-root", str(ctx.fake), "--run", str(run), "--split",
+                                 "val", "--rescore", "--plots"])
+        if not (run / "plots_val" / "p_vs_minutes.png").is_file():
+            raise RuntimeError("--plots wrote no p_vs_minutes.png")
+        diag = json.loads(paths.metrics_path(run, "val").read_text())["diagnostics"]
+        return (f"{len(sweep)}-point sweep; {', '.join(out)}; rescore+plots ok, "
+                f"val ROC-AUC {diag['roc_auc']:.3f}")
 
     # --- g -----------------------------------------------------------------------------------
     @step("g", "detector: box conversion, figlib_to_yolo toy box, train --smoke-test, predict",

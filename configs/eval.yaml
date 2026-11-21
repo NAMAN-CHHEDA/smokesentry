@@ -14,3 +14,9 @@ alarm_sweep:
   k: [1, 2, 3]
   baseline_theta: 0.5       # FA cap = single-frame baseline's FA/camera-hour at this theta, k=1
   baseline_k: 1
+  include_frame_threshold: true   # also sweep theta = the tuned frame threshold, so the alarm
+                                  # can fire whenever the frame rule does (see run_eval)
+
+# extra C8 "diagnostics" block
+diagnostics:
+  fixed_threshold: 0.5      # F1/precision/recall also reported at this untuned threshold

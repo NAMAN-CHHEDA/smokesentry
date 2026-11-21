@@ -5,8 +5,11 @@ python -m smokesentry.encoder.train [--config mnv3l|dinov2s_frozen|dinov2s_ft] [
 
 Train frames: split=train. supervision=tiles (default) uses C3 source 0/1/2 and BCE on tiles with
 label >= 0. supervision=mil trains every frame: BCE on the max tile logit against the image
-label (masks are not public), plus the tile loss wherever a tile label is known.
-Model selection: val image F1 with p_img = max tile probability, threshold tuned on val.
+label (masks are not public), plus the tile loss wherever a tile label is known. mil.r null pools
+tiles with max; a number r uses log-sum-exp pooling (1/r) log mean exp(r * logit).
+labels.min_pos_offset_s drops positives earlier than that offset from the training loss.
+Model selection: val image average precision (select_metric: ap; f1 = tuned F1, the old rule),
+with p_img = sigmoid of the pooled tile logits.
 Saves runs/{run_id}/best.pt, last.pt, config.yaml and train_log.csv. A later run with the same
 name, seed, epochs, supervision and batch skips when DONE exists, or resumes from last.pt.
 run_id = encoder-{name}-s{seed}-{yyyymmdd}.
@@ -29,9 +32,10 @@ from torch.utils.data import DataLoader
 from smokesentry import paths
 from smokesentry.data.datasets import FrameDataset
 from smokesentry.encoder.models import TileClassifier, build_encoder
-from smokesentry.eval.metrics import best_threshold_on_val, threshold_grid
+from smokesentry.eval.metrics import best_threshold_on_val, ranking_metrics, threshold_grid
 from smokesentry.utils import (
     get_git_commit,
+    loss_keep_mask,
     mark_done,
     now_utc_iso,
     seed_everything,
@@ -39,7 +43,7 @@ from smokesentry.utils import (
     training_run,
 )
 
-LOG_FIELDS = ["epoch", "train_loss", "val_f1", "val_threshold", "lr_head", "seconds"]
+LOG_FIELDS = ["epoch", "train_loss", "val_ap", "val_f1", "val_threshold", "lr_head", "seconds"]
 
 
 def load_config(name: str = "mnv3l", overrides: list[str] | None = None) -> DictConfig:
@@ -72,12 +76,29 @@ def warmup_cosine(step: int, warmup_steps: int, total_steps: int) -> float:
     return 0.5 * (1.0 + math.cos(math.pi * min(1.0, progress)))
 
 
-def mil_loss(logits: torch.Tensor, frame_labels: torch.Tensor, pos_weight: float) -> torch.Tensor:
-    """BCE on the max tile logit. logits [B, 45], frame_labels [B]."""
-    bag = logits.amax(dim=1)
+def mil_pool(logits: torch.Tensor, r: float | None = None) -> torch.Tensor:
+    """Pool tile logits [B, 45] into a frame logit [B]: max if r is None, else log-sum-exp
+    (1/r) * log(mean(exp(r * logits))), which tends to max as r grows and to the mean as r -> 0."""
+    if r is None:
+        return logits.amax(dim=1)
+    n = logits.shape[1]
+    return (torch.logsumexp(r * logits, dim=1) - math.log(n)) / r
+
+
+def mil_loss(logits: torch.Tensor, frame_labels: torch.Tensor, pos_weight: float,
+             r: float | None = None) -> torch.Tensor:
+    """BCE on the pooled tile logit. logits [B, 45], frame_labels [B]; 0 for an empty batch."""
+    if logits.shape[0] == 0:
+        return logits.sum() * 0.0
+    bag = mil_pool(logits, r)
     return F.binary_cross_entropy_with_logits(
         bag, frame_labels.float(),
         pos_weight=torch.tensor(float(pos_weight), device=bag.device))
+
+
+def _mil_r(cfg: DictConfig) -> float | None:
+    r = cfg.get("mil", {}).get("r") if cfg.get("mil") is not None else None
+    return None if r is None else float(r)
 
 
 def tile_loss(logits: torch.Tensor, labels: torch.Tensor, pos_weight: float) -> torch.Tensor:
@@ -92,8 +113,9 @@ def tile_loss(logits: torch.Tensor, labels: torch.Tensor, pos_weight: float) -> 
 
 @torch.no_grad()
 def frame_probs(clf: TileClassifier, loader: DataLoader, device: torch.device,
-                max_batches: int | None = None) -> tuple[np.ndarray, np.ndarray]:
-    """(frame labels [N], p_img [N] = max sigmoid over the 45 tile logits)."""
+                max_batches: int | None = None, r: float | None = None
+                ) -> tuple[np.ndarray, np.ndarray]:
+    """(frame labels [N], p_img [N] = sigmoid of the pooled 45 tile logits; max if r is None)."""
     clf.eval()
     ys, ps = [], []
     for b, batch in enumerate(loader):
@@ -101,9 +123,18 @@ def frame_probs(clf: TileClassifier, loader: DataLoader, device: torch.device,
             break
         tiles = batch["tiles"].to(device)                       # [B, 45, 3, 224, 224]
         _, logit = clf(tiles.flatten(0, 1))                     # [B*45]
-        ps.append(torch.sigmoid(logit.view(tiles.shape[0], -1)).amax(1).cpu().numpy())
+        ps.append(torch.sigmoid(mil_pool(logit.float().view(tiles.shape[0], -1), r))
+                  .cpu().numpy())
         ys.append(batch["label"].numpy())
     return np.concatenate(ys), np.concatenate(ps)
+
+
+def select_score(metric: str, ap: float | None, f1: float) -> float:
+    """Early-stopping / best.pt score: val AP ("ap", the default) or tuned val F1 ("f1").
+    AP is undefined when val has one class; then F1 is used so a best.pt is still written."""
+    if metric == "f1" or ap is None:
+        return f1
+    return ap
 
 
 def _save_last(path: Path, payload: dict) -> None:
@@ -126,6 +157,9 @@ def train(cfg: DictConfig, data_root: str | Path | None = None,
     workers = int(st.num_workers if smoke_test else cfg.num_workers)
     max_batches = int(st.max_batches) if smoke_test else None
     mil = str(cfg.supervision) == "mil"
+    mil_r = _mil_r(cfg)
+    metric = str(cfg.get("select_metric", "ap"))
+    min_pos = cfg.get("labels", {}).get("min_pos_offset_s") if cfg.get("labels") else None
     seed_everything(int(cfg.seed))
     run_id = f"encoder-{cfg.name}-s{cfg.seed}-{today_yyyymmdd()}"
     runs = paths.runs_dir(runs_root)
@@ -135,6 +169,7 @@ def train(cfg: DictConfig, data_root: str | Path | None = None,
         run, mode = training_run(runs, run_id, f"encoder-{cfg.name}-s{cfg.seed}-", {
             "name": str(cfg.name), "seed": str(int(cfg.seed)), "epochs": str(epochs),
             "supervision": str(cfg.supervision), "batch_frames": str(batch_frames),
+            "select_metric": metric, "min_pos_offset_s": str(min_pos), "mil_r": str(mil_r),
         }, force)
         if mode == "skip":
             return run
@@ -165,12 +200,13 @@ def train(cfg: DictConfig, data_root: str | Path | None = None,
         resolved = OmegaConf.to_container(cfg, resolve=True)
         resolved.update(run_id=run_id, git_commit=get_git_commit(), smoke_test=smoke_test,
                         data_root=str(paths.data_root(data_root)), created_utc=now_utc_iso(),
-                        epochs=epochs, batch_frames=batch_frames)
+                        epochs=epochs, batch_frames=batch_frames, select_metric=metric,
+                        min_pos_offset_s=min_pos, mil_r=mil_r)
         OmegaConf.save(OmegaConf.create(resolved), run / "config.yaml")
     else:
         resolved = OmegaConf.to_container(OmegaConf.load(run / "config.yaml"), resolve=True)
 
-    best_f1, bad, start_epoch = -math.inf, 0, 1
+    best, bad, start_epoch = -math.inf, 0, 1
     if mode == "resume":
         ckpt = torch.load(run / "last.pt", map_location=device, weights_only=False)
         clf.load_state_dict(ckpt["state_dict"])
@@ -178,7 +214,7 @@ def train(cfg: DictConfig, data_root: str | Path | None = None,
         sched.load_state_dict(ckpt["scheduler"])
         scaler.load_state_dict(ckpt["scaler"])
         start_epoch = int(ckpt["epoch"]) + 1
-        best_f1, bad = float(ckpt["best_f1"]), int(ckpt["bad"])
+        best, bad = float(ckpt.get("best_score", ckpt.get("best_f1"))), int(ckpt["bad"])
     if start_epoch > epochs:
         if not smoke_test:
             mark_done(run, f"already at epoch {epochs}")
@@ -199,42 +235,49 @@ def train(cfg: DictConfig, data_root: str | Path | None = None,
                     break
                 tiles = batch["tiles"].to(device)                       # [B, 45, 3, 224, 224]
                 bsz = tiles.shape[0]
-                labels = batch["tile_labels"].to(device).flatten()      # [B*45]
+                frame_y = batch["label"].to(device)                     # [B]
+                keep = loss_keep_mask(frame_y, batch["offset_s"].to(device), min_pos)  # [B]
+                tile_y = batch["tile_labels"].to(device).clone()        # [B, 45]
+                tile_y[~keep] = -1                                      # early positives: no loss
                 with torch.autocast(device_type=device.type, enabled=use_amp):
                     _, logit = clf(tiles.flatten(0, 1))
                     logit = logit.float().view(bsz, -1)                  # [B, 45]
-                    loss = tile_loss(logit.flatten(), labels, float(cfg.pos_weight_tile))
+                    loss = tile_loss(logit.flatten(), tile_y.flatten(), float(cfg.pos_weight_tile))
                     if mil:
-                        loss = loss + mil_loss(logit, batch["label"].to(device),
-                                               float(cfg.pos_weight_img))
+                        loss = loss + mil_loss(logit[keep], frame_y[keep],
+                                               float(cfg.pos_weight_img), mil_r)
                 opt.zero_grad(set_to_none=True)
                 scaler.scale(loss).backward()
                 scaler.step(opt)
                 scaler.update()
                 sched.step()
                 losses.append(loss.item())
-            y, p = frame_probs(clf, val_dl, device)
+            y, p = frame_probs(clf, val_dl, device, r=mil_r)
             thr, f1 = best_threshold_on_val(y, p, grid)
-            row = {"epoch": epoch, "train_loss": float(np.mean(losses)), "val_f1": f1,
+            ap = ranking_metrics(y, p)["average_precision"]
+            score = select_score(metric, ap, f1)
+            row = {"epoch": epoch, "train_loss": float(np.mean(losses)),
+                   "val_ap": float("nan") if ap is None else ap, "val_f1": f1,
                    "val_threshold": thr, "lr_head": opt.param_groups[0]["lr"],
                    "seconds": time.perf_counter() - t0}
             log.writerow(row)
             fh.flush()
             print(" ".join(f"{k}={v:.4g}" if isinstance(v, float) else f"{k}={v}"
                            for k, v in row.items()))
-            if f1 > best_f1:
-                best_f1, bad = f1, 0
+            if score > best:
+                best, bad = score, 0
                 torch.save({"state_dict": clf.state_dict(), "config": resolved, "epoch": epoch,
-                            "val_f1": f1, "val_threshold": thr}, run / "best.pt")
+                            "val_ap": ap, "val_f1": f1, "val_threshold": thr,
+                            "select_metric": metric}, run / "best.pt")
             else:
                 bad += 1
             _save_last(run / "last.pt", {
                 "state_dict": clf.state_dict(), "optimizer": opt.state_dict(),
                 "scheduler": sched.state_dict(), "scaler": scaler.state_dict(),
-                "epoch": epoch, "best_f1": best_f1, "bad": bad,
+                "epoch": epoch, "best_score": best, "bad": bad,
             })
             if bad >= int(cfg.patience):
-                print(f"early stop at epoch {epoch} (best val F1 {best_f1:.4f})")
+                print(f"early stop at epoch {epoch} (best val {metric} {best:.4f})")
                 break
     if not smoke_test and (run / "best.pt").is_file():
         mark_done(run)

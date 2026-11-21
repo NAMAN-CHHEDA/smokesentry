@@ -1,5 +1,5 @@
 # SmokeSentry — Project Context
-_Last updated: 2026-11-21 PT (Manav Patel) — commit 1fd88c8_
+_Last updated: 2026-11-21 (Naman Chheda) — commit 7ed87b3_
 
 <!--
 How to update (AGENTS.md rule 11): every commit that changes anything outside this file must also
@@ -11,9 +11,9 @@ real short sha. Results are copied from runs/*/metrics_*.json only, never typed 
 ## Current state
 - Fake data: `python scripts/smoke_test.py` passes every step from a fresh clone (docs/SMOKE_TEST.md); CI runs tests + the rule-11 check on every push and PR.
 - Real data (2026-10-26, on the GPU machine (Ayush's workstation; ask Ayush for access); runs and index live only there): FIgLib download/index/stats, MIL encoder, five temporal val runs, Grad-CAM on the check set, YOLO11s on D-Fire all finished.
-- Problem: the val results collapse to always-positive (Known issues), so they do not compare models yet. Diagnostics tooling and training fixes are in open PR #2 (`nc/diagnostics` tip `7ed87b3`); Manav M-1 approved after PR #11’s empty-batch fix was merged into that baseline (merge commit `2fc8d81`). No claim about real-data GPU performance or model quality.
-- As of 2026-10-27 the real-data branch (PR #1) is rebased on main and squash-merged into main.
-- Open: masks are not public (encoder is MIL); design doc in the repo is still v1.0, the decisions below are not in it yet.
+- Problem: the val results collapse to always-positive (Known issues), so they do not compare models yet. Diagnostics tooling and training fixes are in open PR #2 (`nc/diagnostics` tip `7ed87b3`); Manav M-1 approved after PR #11’s empty-batch fix was merged into that baseline (merge commit `2fc8d81`). No claim about real-data GPU performance or model quality. `main` was re-synced into `nc/diagnostics` after that approval; that merge changes only CONTEXT.md. The GPU runs are `scripts/run_diagnostics.md`.
+- PR #1 (real data) was squash-merged into main on 2026-10-27.
+- Open: masks are not public (encoder is MIL); design doc in the repo is still v1.0 (the v1.1 file has not been committed, so the v1.1 sync is waiting).
 
 ## Deadlines
 | What | When |
@@ -25,8 +25,8 @@ real short sha. Results are copied from runs/*/metrics_*.json only, never typed 
 ## Who is doing what right now
 | Person | Task IDs | Branch | Status |
 |---|---|---|---|
-| Naman Chheda | repo setup (12.1), NC-1–NC-3 starter, smoke test + CONTEXT.md | main | merged PR #1 (real data) into main; next: diagnose the always-positive val results, design doc v1.1. The `mnv3l-v1` feature cache is on the GPU machine (Ayush's workstation; ask Ayush for access) |
-| Ayush Gawai | AG-0, AG-2–AG-7, real-data runs for the status report | `ag/real-data` | data, encoder, temporal, Grad-CAM, and D-Fire test mAP are done. Numbers are in FOR THE REPORT |
+| Naman Chheda | repo setup (12.1), NC-1–NC-3 starter, smoke test + CONTEXT.md | `nc/diagnostics` | PR open: C8 diagnostics, `--rescore`/`--plots`, alarm-sweep fix, linear probe, training fixes D–G, `scripts/run_diagnostics.md`, and the zero-loss-batch fix (PR #11, merged into the branch). Waiting on the v1.1 design doc file for the doc sync |
+| Ayush Gawai | AG-0, AG-2–AG-7, real-data runs for the status report | main | data, encoder, temporal, Grad-CAM, and D-Fire test mAP are done (FOR THE REPORT). Next: run `scripts/run_diagnostics.md` (a)–(e) on the GPU machine once `nc/diagnostics` is merged |
 | Manav Patel | M-1–M-8 | main | M-1 complete: re-checked PR #2 at `7ed87b3` after PR #11 empty-batch fix (`2fc8d81`) was merged into the diagnostics baseline and the main conflict was resolved. Verified graph-attached empty-loss handling, fully masked batch skipping, regression tests, ruff, green CI; approved PR #2 from Manav’s side (no merge; no real-data GPU/quality claim). M-2 remains blocked on A-4 Drive access. M-3 can begin after the corrected baseline is merged to main. Status-report MIL run remains `encoder-mnv3l-s0-20261026` (early stop epoch 6; val F1 in Results) |
 | Mansi Verma | MV-1–MV-3 | — | YOLO11s finished 60 epochs (`det-yolo11s-dfire-s0`). Test mAP is in FOR THE REPORT |
 
@@ -47,6 +47,12 @@ D-Fire detector (`runs/det-yolo11s-dfire-s0/smokesentry_meta.json`, key `val_tes
 ## Decisions log
 | Date | Decision | Why |
 |---|---|---|
+| 2026-10-27 | Alarm (θ, k) sweep also tries θ = the tuned frame threshold; C8 reports `alarm.fires_detected`, `baseline_run`, `fa_cap` | The fixed 0.30–0.90 θ grid can lie above every score of a low-confidence model, so cfc-T2 had frame recall 1.0 at threshold 0.05 while no alarm could fire (tie-break then picked θ 0.90) |
+| 2026-10-27 | C8 gains an optional `diagnostics` block (ROC-AUC, AP, F1/P/R at 0.5, always-positive F1, p_smoke summaries) | F1 alone could not tell a collapsed model from a weak one; optional, so old metrics files stay valid |
+| 2026-10-27 | Encoder and temporal heads pick `best.pt` / early-stop by val average precision (`select_metric: ap`) | Tuned F1 on a ~50% positive split is maximized by always-positive, which rewarded collapse |
+| 2026-10-27 | Temporal `pos_weight_img` 1.0 (was 5); encoder 20 epochs, patience 6, `mil.r` configurable (null = max) | Splits are ~50% positive, so weighting positives 5× pushes toward always-positive |
+| 2026-10-27 | Positives earlier than `labels.min_pos_offset_s` = 180 s are left out of the training loss (not evaluation) | The first minutes after "first visible plume" are often visually empty at tile scale; they were teaching the model to fire on nothing |
+| 2026-10-27 | Temporal `temporal_input: auto` = feats + frame-to-frame deltas when T ≥ 2 | Smoke is a change over time; deltas let the heads see it directly |
 | 2026-10-26 | Ablation runs (E3/E4) set `run_tag=...`; it goes into the run_id before the seed | Without it, e.g. CfC with and without timespans at the same T/seed/day get the same run_id and the second silently overwrites the first |
 | 2026-10-26 | Every commit updates CONTEXT.md (AGENTS.md rule 11), enforced by `.githooks/pre-commit` and CI | One shared, current memory for four people and their agents |
 | 2026-10-26 | Weak supervision with MIL (image labels; frame score from the tiles, e.g. max over tile logits) for the tile encoder | SmokeyNet's FIgLib masks are not public (logged by Naman; design doc fallback 3) |
@@ -59,7 +65,9 @@ D-Fire detector (`runs/det-yolo11s-dfire-s0/smokesentry_meta.json`, key `val_tes
 
 ## Known issues / open questions
 - Val results collapse to always-positive. Val positive share is 0.5035, so always-positive F1 = 0.6698, which equals the CfC runs. Thresholds hit the 0.05 search floor. cfc-T2 frame recall is 1.0 but its alarm never fires. Diagnostics are next.
-- Design doc v1.0 disagrees with the decisions above (split source, 10 vs 9 check fires, MIL) and lacks AGENTS.md rule 11 in section 13.1. Needs v1.1.
+  - 2026-10-27: the never-firing alarm is an eval bug (θ grid 0.30–0.90 above every score; fixed in `nc/diagnostics`, so rescoring changes θ/k and alarm numbers). The collapse itself is not diagnosed yet: run `scripts/run_diagnostics.md` and record ROC-AUC/AP and the linear probe.
+- 2026-11-19: temporal training crashed on a batch of only early positives (`backward()` on a loss with no grad_fn); fixed by PR #11 (merged into `nc/diagnostics`). `encoder/train.py` was checked and is not affected: `tile_loss` and `mil_loss` already return `logits.sum() * 0.0` for empty input.
+- Design doc v1.0 disagrees with the decisions above (split source, 10 vs 9 check fires, MIL) and lacks AGENTS.md rule 11 in section 13.1. Needs v1.1; the v1.1 sync (httpx, CI triggers, rule 7, etc.) is waiting for the v1.1 file to be committed.
 - `encoder/train.py` still defaults to tile supervision so the fake-data tests keep their tile labels. Real training passes `supervision=mil`.
 - The HPWREN Tar index and the label indexes use unquoted `href=` links. Requesting the label directory without `index.html` returns 403. The VOC xml files themselves also return 403; the CSV boxes are the public labels, and the downloader stops the VOC walk after the first unreadable fire instead of retrying.
 - `20250123_GilmanFire_tdllns-mobo-c.tgz` came back as 150 bytes and did not extract. The other 525 fires are on disk. One bad tarball no longer aborts the run.
@@ -80,9 +88,16 @@ rebased commit, listed under the PR's Commits tab.
 
 | Date | Author | Commit | What changed |
 |---|---|---|---|
-| 2026-11-21 | Manav Patel | pending | M-1: record PR #2 approval after final re-check at tip `7ed87b3` (PR #11 empty-batch fix included via `2fc8d81`). Verified graph-attached empty loss, fully masked batch skip, regression tests, ruff, green CI; local pytest/smoke_test not independently re-run (no project venv). Approved PR #2; did not merge. M-2 still blocked on A-4 Drive access; M-3 waits for merge to main. |
+| 2026-11-21 | Naman Chheda | pending | Merged `main` (905fe88, Manav's M-1 approval record, CONTEXT.md only) into `nc/diagnostics` so PR #2 is conflict-free again. Kept both sides' CONTEXT.md content; no code changes in this merge. Manav approved PR #2 at 7ed87b3. |
+| 2026-11-21 | Manav Patel | 905fe88 | M-1: record PR #2 approval after final re-check at tip `7ed87b3` (PR #11 empty-batch fix included via `2fc8d81`). Verified graph-attached empty loss, fully masked batch skip, regression tests, ruff, green CI; local pytest/smoke_test not independently re-run (no project venv). Approved PR #2; did not merge. M-2 still blocked on A-4 Drive access; M-3 waits for merge to main. |
+| 2026-11-21 | Naman Chheda | 7ed87b3 | Merged PR #11 (zero-loss fix) into `nc/diagnostics` (2fc8d81), then merged `main` (1fd88c8, Manav's M-1 CONTEXT.md commit) into it. The only conflict was CONTEXT.md; resolved by keeping our rows and Manav's M-1 facts. No code conflicts. |
 | 2026-11-20 | Manav Patel | 1fd88c8 | M-1: document PR #2 review status. Requested changes on PR #2 until PR #11 (or equivalent) lands the temporal empty-batch detached-loss fix. Encoder/config and optional contracts diagnostics reviewed; ruff pass; CI green; local pytest not independently rerun (no project venv / system deps broken). M-2 still blocked on A-4 Drive access; M-3 waits for the corrected baseline. |
-| 2026-10-27 | Naman Chheda | pending | Fix CI rule-11 job: after a force-push the old tip is gone, so before..after was an invalid range; it now falls back to the commits the branch adds over the default branch. |
+| 2026-11-19 | Naman Chheda | 1757822 | Fix zero-loss batch in `temporal/train.py`: when every row of a training batch is an early positive (`labels.min_pos_offset_s`), the empty loss term was a detached `zeros(())` and `loss.backward()` raised. Empty terms are now `logit.sum() * 0` (graph-attached), and the training loop skips such a batch with no optimizer step. `keep_rows()` helper; two regression tests in tests/test_temporal_train.py. |
+| 2026-10-27 | Naman Chheda | 839838f | scripts/run_diagnostics.md: GPU-machine steps for Ayush (rescore v1 val runs, linear probe, mnv3l-v2 encoder, temporal T4 heads with temporal_input=both, val eval with plots) and where each number goes in FOR THE REPORT. |
+| 2026-10-27 | Naman Chheda | 98832b5 | scripts/linear_probe.py: logistic regression on max/mean-pooled C4 features, train -> val ROC-AUC/AP (configs/probe.yaml). tests/test_diagnostics.py: hand-computed AUC/AP/always-positive F1, alarm-sweep and skip regressions, D-G. |
+| 2026-10-27 | Naman Chheda | 71b926d | Training fixes (config flags): labels.min_pos_offset_s=180 drops early positives from the train loss; best.pt/early stop by val AP; temporal pos_weight_img 1.0; encoder 20 epochs, patience 6, mil.r (LSE pooling); temporal_input feats/delta/both (auto = both for T>=2). |
+| 2026-10-27 | Naman Chheda | 78e38e3 | Eval diagnostics: C8 `diagnostics` (ROC-AUC, AP, F1/P/R at 0.5, always-positive F1, p_smoke summaries), `--rescore`, `--plots`; alarm sweep also tries the tuned frame threshold (cfc-T2 never-firing alarm); run_eval no longer skips when the options changed. |
+| 2026-10-27 | Naman Chheda | 4170b5a | Fix CI rule-11 job: after a force-push the old tip is gone, so before..after was an invalid range; it now falls back to the commits the branch adds over the default branch. |
 | 2026-10-27 | Naman Chheda | e982b9c | Added docs/data_stats.md (split counts and per-split frame stats copied exactly from FOR THE REPORT; source: the GPU machine's index/stats.json). docs/data_notes.md answers the D-0 questions and lists the HPWREN quirks. |
 | 2026-10-27 | Naman Chheda | f025009 | CONTEXT.md after the rebase on main: GPU machine login/IP and absolute paths removed; main's smoke-test and Ayush's real-data entries merged; Current state rewritten; stale CI line removed; always-positive val issue logged. |
 | 2026-10-27 | Naman Chheda | 2f9993c | Notebooks: ruff-clean (imports moved to the top of each cell) and outputs cleared. Pre-commit hook now blocks staged notebooks that contain outputs; `python .githooks/pre-commit --strip NB.ipynb` clears them. |
@@ -115,12 +130,13 @@ rebased commit, listed under the PR's Commits tab.
 
 ## Next steps
 1. Everyone: `git pull` main, `git config core.hooksPath .githooks`, read this file, run `python scripts/smoke_test.py`.
-2. Naman + Ayush: diagnose the always-positive val results (Known issues) before any of them go in the status report as a model comparison.
-3. Naman: replace the CODEOWNERS placeholders with real usernames and protect `main` (PRs only, 1 approval, CI must pass).
-4. Naman: design doc v1.1 PR with the decisions and fixes above (waiting on the v1.1 file).
-5. Manav: M-1 done (PR #2 APPROVED at tip `7ed87b3`). Wait for the team to merge PR #2 to main. Then M-2 when A-4 Drive access is available; M-3 after the corrected baseline is on main. Own `smokesentry/encoder/` and `configs/encoder/` from here.
-6. Mansi: review YOLO11s `det-yolo11s-dfire-s0` (on the GPU machine) and own the detector from here.
-7. All: status report by Wed Oct 28, 4:59 pm PT; every number from a C8 file or `docs/data_stats.md`.
+2. Naman: merge PR #2 (`nc/diagnostics`) into main. Manav approved at `7ed87b3` (CI green); one teammate approval is enough by the team's rule, so Ayush's and Mansi's reviews are optional. Re-check CI after the CONTEXT.md re-sync merge first.
+3. Ayush: run `scripts/run_diagnostics.md` (a)–(e) on the GPU machine and copy every number, with its source file, into FOR THE REPORT. None of the val results go in the status report as a model comparison until (a) and (b) are in.
+4. Naman: commit the v1.1 design doc, then sync the repo to it (httpx, CI triggers, rule 7 wording, windows dt, CfC timespans, pTTD horizon, baseline cap, detector p_tiles, cloud_tags format, run-id format).
+5. Naman: replace the CODEOWNERS placeholders with real usernames and protect `main` (PRs only, 1 approval, CI must pass).
+6. Manav: M-1 done (PR #2 APPROVED at tip `7ed87b3`). Wait for the team to merge PR #2 to main. Then M-2 when A-4 Drive access is available; M-3 after the corrected baseline is on main. Own `smokesentry/encoder/` and `configs/encoder/` from here.
+7. Mansi: review YOLO11s `det-yolo11s-dfire-s0` (on the GPU machine) and own the detector from here.
+8. All: status report by Wed Oct 28, 4:59 pm PT; every number from a C8 file or `docs/data_stats.md`.
 
 ## How to run
 ```bash

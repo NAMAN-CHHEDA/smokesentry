@@ -6,6 +6,9 @@ python -m smokesentry.temporal.train [--data-root DIR] [--runs-root runs] [--smo
 Config: configs/temporal/base.yaml, then configs/temporal/{temporal}.yaml, then CLI overrides.
 Saves runs/{run_id}/best.pt, config.yaml (with git_commit) and train_log.csv, where
 run_id = temporal-{temporal}-{encoder_id}-T{T}-s{seed}-{yyyymmdd}.
+Early stopping and best.pt use val average precision (select_metric: ap; f1 = F1 at
+val_threshold, the old rule). labels.min_pos_offset_s drops early positives from the training
+loss only. temporal_input auto resolves to both (feats + deltas) when T >= 2, else feats.
 """
 
 from __future__ import annotations
@@ -25,11 +28,12 @@ from torch.utils.data import DataLoader
 
 from smokesentry import paths
 from smokesentry.contracts import validate_feature_meta
-from smokesentry.eval.metrics import f1_score
-from smokesentry.temporal.models import SmokeSentryHead, build_head
+from smokesentry.eval.metrics import f1_score, ranking_metrics
+from smokesentry.temporal.models import SmokeSentryHead, build_head, resolve_temporal_input
 from smokesentry.temporal.windows import TemporalWindowDataset, fire_files_for_split
 from smokesentry.utils import (
     get_git_commit,
+    loss_keep_mask,
     mark_done,
     now_utc_iso,
     seed_everything,
@@ -37,7 +41,7 @@ from smokesentry.utils import (
     training_run,
 )
 
-LOG_FIELDS = ["epoch", "train_loss", "val_loss", "val_f1", "lr", "seconds"]
+LOG_FIELDS = ["epoch", "train_loss", "val_loss", "val_ap", "val_f1", "lr", "seconds"]
 
 
 def load_config(overrides: list[str] | None = None) -> DictConfig:
@@ -64,19 +68,37 @@ def make_run_id(cfg: DictConfig, date: str | None = None) -> str:
             f"{date or today_yyyymmdd()}")
 
 
+def min_pos_offset(cfg: DictConfig) -> float | None:
+    labels = cfg.get("labels")
+    return None if labels is None else labels.get("min_pos_offset_s")
+
+
+def keep_rows(batch: dict, cfg: DictConfig, training: bool) -> torch.Tensor:
+    """[B] bool: rows that count toward the loss. With training=True, positives earlier than
+    labels.min_pos_offset_s are dropped (validation keeps every row)."""
+    if not training:
+        return torch.ones_like(batch["y"], dtype=torch.bool)
+    return loss_keep_mask(batch["y"], batch["offset_s"], min_pos_offset(cfg))
+
+
 def compute_loss(img_logit: torch.Tensor, tile_logit: torch.Tensor, batch: dict,
-                 cfg: DictConfig) -> torch.Tensor:
+                 cfg: DictConfig, training: bool = False) -> torch.Tensor:
     """BCE(image, pos_weight_img) + tile_loss_weight * BCE(tiles with label >= 0,
-    pos_weight_tile). img_logit [B], tile_logit [B, 45]."""
+    pos_weight_tile). img_logit [B], tile_logit [B, 45]. With training=True, positives earlier
+    than labels.min_pos_offset_s are left out of both terms (validation loss keeps them).
+    A term with no rows is `logit.sum() * 0`, a zero that is still attached to the graph, so
+    backward() works (a bare zeros(()) has no grad_fn and raises)."""
     dev = img_logit.device
-    img_loss = F.binary_cross_entropy_with_logits(
-        img_logit, batch["y"].float(),
+    keep = keep_rows(batch, cfg, training)
+    img_loss = (F.binary_cross_entropy_with_logits(
+        img_logit[keep], batch["y"][keep].float(),
         pos_weight=torch.tensor(float(cfg.pos_weight_img), device=dev))
-    known = batch["y_tiles"] >= 0
+        if keep.any() else img_logit.sum() * 0.0)
+    known = (batch["y_tiles"] >= 0) & keep[:, None]
     tile_loss = (F.binary_cross_entropy_with_logits(
         tile_logit[known], batch["y_tiles"][known].float(),
         pos_weight=torch.tensor(float(cfg.pos_weight_tile), device=dev))
-        if known.any() else img_logit.new_zeros(()))
+        if known.any() else tile_logit.sum() * 0.0)
     return img_loss + float(cfg.tile_loss_weight) * tile_loss
 
 
@@ -86,8 +108,8 @@ def _to(batch: dict, device: torch.device) -> dict:
 
 @torch.no_grad()
 def evaluate(model: SmokeSentryHead, loader: DataLoader, cfg: DictConfig, device: torch.device,
-             max_batches: int | None = None) -> tuple[float, float]:
-    """(mean val loss, image F1 at cfg.val_threshold)."""
+             max_batches: int | None = None) -> tuple[float, float, float | None]:
+    """(mean val loss, image F1 at cfg.val_threshold, image average precision)."""
     model.eval()
     losses, ys, ps = [], [], []
     for b, batch in enumerate(loader):
@@ -99,7 +121,16 @@ def evaluate(model: SmokeSentryHead, loader: DataLoader, cfg: DictConfig, device
         ys.append(batch["y"].cpu().numpy())
         ps.append(torch.sigmoid(img_logit).cpu().numpy())
     y, p = np.concatenate(ys), np.concatenate(ps)
-    return float(np.mean(losses)), f1_score(y, p, float(cfg.val_threshold))
+    return (float(np.mean(losses)), f1_score(y, p, float(cfg.val_threshold)),
+            ranking_metrics(y, p)["average_precision"])
+
+
+def select_score(metric: str, ap: float | None, f1: float) -> float:
+    """Early-stopping / best.pt score: val AP ("ap", the default) or F1 ("f1").
+    AP is undefined when val has one class; then F1 is used so a best.pt is still written."""
+    if metric == "f1" or ap is None:
+        return f1
+    return ap
 
 
 def _save_last(path: Path, payload: dict) -> None:
@@ -115,6 +146,8 @@ def train(cfg: DictConfig, data_root: str | Path | None = None,
     if smoke_test:
         cfg.epochs = cfg.smoke_test.epochs
     max_batches = int(cfg.smoke_test.max_batches) if smoke_test else None
+    cfg.temporal_input = resolve_temporal_input(cfg.get("temporal_input"), int(cfg.T))
+    metric = str(cfg.get("select_metric", "ap"))
     seed_everything(int(cfg.seed))
     run_id = make_run_id(cfg)
     tag = f"-{cfg.run_tag}" if cfg.get("run_tag") else ""
@@ -126,7 +159,8 @@ def train(cfg: DictConfig, data_root: str | Path | None = None,
             "temporal": str(cfg.temporal), "encoder_id": str(cfg.encoder_id),
             "T": str(int(cfg.T)), "seed": str(int(cfg.seed)), "epochs": str(int(cfg.epochs)),
             "aggregator": str(cfg.aggregator), "d": str(int(cfg.d)),
-            "lr": f"{float(cfg.lr):.8g}",
+            "lr": f"{float(cfg.lr):.8g}", "temporal_input": str(cfg.temporal_input),
+            "select_metric": metric, "pos_weight_img": f"{float(cfg.pos_weight_img):.8g}",
         }, force)
         if mode == "skip":
             return run
@@ -155,6 +189,7 @@ def train(cfg: DictConfig, data_root: str | Path | None = None,
         (run / "DONE").unlink(missing_ok=True)
         resolved = OmegaConf.to_container(cfg, resolve=True)
         resolved["lr"] = f"{float(cfg.lr):.8g}"
+        resolved["pos_weight_img"] = f"{float(cfg.pos_weight_img):.8g}"
         resolved.update(run_id=run_id, D=meta["D"], git_commit=get_git_commit(),
                         encoder_meta_sha256=hashlib.sha256(meta_path.read_bytes()).hexdigest(),
                         data_root=str(paths.data_root(data_root)), smoke_test=smoke_test,
@@ -163,14 +198,14 @@ def train(cfg: DictConfig, data_root: str | Path | None = None,
     else:
         resolved = OmegaConf.to_container(OmegaConf.load(run / "config.yaml"), resolve=True)
 
-    best_f1, bad_epochs, start_epoch = -math.inf, 0, 1
+    best, bad_epochs, start_epoch = -math.inf, 0, 1
     if mode == "resume":
         ckpt = torch.load(run / "last.pt", map_location=device, weights_only=False)
         model.load_state_dict(ckpt["state_dict"])
         opt.load_state_dict(ckpt["optimizer"])
         sched.load_state_dict(ckpt["scheduler"])
         start_epoch = int(ckpt["epoch"]) + 1
-        best_f1, bad_epochs = float(ckpt["best_f1"]), int(ckpt["bad"])
+        best, bad_epochs = float(ckpt.get("best_score", ckpt.get("best_f1"))), int(ckpt["bad"])
     fresh_log = mode != "resume" or not (run / "train_log.csv").is_file()
     with open(run / "train_log.csv", "w" if fresh_log else "a", newline="", encoding="utf-8") as fh:
         log = csv.DictWriter(fh, fieldnames=LOG_FIELDS)
@@ -184,8 +219,10 @@ def train(cfg: DictConfig, data_root: str | Path | None = None,
                 if max_batches is not None and b >= max_batches:
                     break
                 batch = _to(batch, device)
+                if not keep_rows(batch, cfg, training=True).any():
+                    continue  # every row is an early positive: nothing to learn, no optimizer step
                 img_logit, tile_logit = model(batch["x"], batch["dt"])
-                loss = compute_loss(img_logit, tile_logit, batch, cfg)
+                loss = compute_loss(img_logit, tile_logit, batch, cfg, training=True)
                 opt.zero_grad(set_to_none=True)
                 loss.backward()
                 torch.nn.utils.clip_grad_norm_(model.parameters(), float(cfg.grad_clip))
@@ -193,26 +230,30 @@ def train(cfg: DictConfig, data_root: str | Path | None = None,
                 losses.append(loss.item())
             lr = opt.param_groups[0]["lr"]
             sched.step()
-            val_loss, val_f1 = evaluate(model, val_dl, cfg, device, max_batches)
-            row = {"epoch": epoch, "train_loss": float(np.mean(losses)), "val_loss": val_loss,
-                   "val_f1": val_f1, "lr": lr, "seconds": time.perf_counter() - t0}
+            val_loss, val_f1, val_ap = evaluate(model, val_dl, cfg, device, max_batches)
+            score = select_score(metric, val_ap, val_f1)
+            row = {"epoch": epoch, "train_loss": float(np.mean(losses)) if losses else float("nan"),
+                   "val_loss": val_loss,
+                   "val_ap": float("nan") if val_ap is None else val_ap, "val_f1": val_f1,
+                   "lr": lr, "seconds": time.perf_counter() - t0}
             log.writerow(row)
             fh.flush()
             print(" ".join(f"{k}={v:.4g}" if isinstance(v, float) else f"{k}={v}"
                            for k, v in row.items()))
-            if val_f1 > best_f1:
-                best_f1, bad_epochs = val_f1, 0
+            if score > best:
+                best, bad_epochs = score, 0
                 torch.save({"state_dict": model.state_dict(), "config": resolved,
-                            "epoch": epoch, "val_f1": val_f1}, run / "best.pt")
+                            "epoch": epoch, "val_f1": val_f1, "val_ap": val_ap,
+                            "select_metric": metric}, run / "best.pt")
             else:
                 bad_epochs += 1
             _save_last(run / "last.pt", {
                 "state_dict": model.state_dict(), "optimizer": opt.state_dict(),
                 "scheduler": sched.state_dict(), "epoch": epoch,
-                "best_f1": best_f1, "bad": bad_epochs,
+                "best_score": best, "bad": bad_epochs,
             })
             if bad_epochs >= int(cfg.patience):
-                print(f"early stop at epoch {epoch} (best val F1 {best_f1:.4f})")
+                print(f"early stop at epoch {epoch} (best val {metric} {best:.4f})")
                 break
     if not smoke_test and (run / "best.pt").is_file():
         mark_done(run)

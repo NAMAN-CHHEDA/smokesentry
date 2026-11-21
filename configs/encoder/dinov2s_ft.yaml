@@ -2,16 +2,22 @@
 name: dinov2s-ft4
 pretrained: true
 seed: 0
-epochs: 15
+epochs: 20
 warmup_epochs: 1
 batch_frames: 8
 lr_backbone: 1.0e-5         # unfrozen blocks
 lr_head: 1.0e-3
 weight_decay: 1.0e-4
 pos_weight_tile: 40
-patience: 4
+patience: 6
 amp: true
 num_workers: 2
+select_metric: ap          # early stopping + best.pt by val average precision (f1 = old rule)
+labels:
+  min_pos_offset_s: 180     # positives earlier than this many seconds are left out of the loss
+mil:
+  r: null                   # MIL pooling: null = max over tiles; a number = log-sum-exp with this r
+pos_weight_img: 1.0         # MIL frame-loss positive weight (splits are ~50% positive)
 augment:
   hflip_p: 0.5
   color_jitter: [0.2, 0.2, 0.2, 0.02]

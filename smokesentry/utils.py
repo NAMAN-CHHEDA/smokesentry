@@ -48,6 +48,19 @@ def today_yyyymmdd() -> str:
     return datetime.now(UTC).strftime("%Y%m%d")
 
 
+def loss_keep_mask(labels: torch.Tensor, offsets: torch.Tensor,
+                   min_pos_offset_s: float | None) -> torch.Tensor:
+    """[B] bool: False for positives earlier than min_pos_offset_s (0 <= offset < min).
+
+    Those frames are labeled smoke but the plume is often too small to see yet, so they are left
+    out of the training loss (labels.min_pos_offset_s). Evaluation never uses this mask.
+    """
+    keep = torch.ones_like(labels, dtype=torch.bool)
+    if min_pos_offset_s:
+        keep &= ~((labels == 1) & (offsets < float(min_pos_offset_s)))
+    return keep
+
+
 def mark_done(run: Path, note: str = "") -> None:
     """Stamp runs/{id}/DONE so a later launch of the same training skips it."""
     Path(run, "DONE").write_text((note or now_utc_iso()) + "\n", encoding="utf-8")
