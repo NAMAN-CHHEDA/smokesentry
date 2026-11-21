@@ -1,11 +1,13 @@
 import time
 
+import numpy as np
 import pandas as pd
 import pytest
 import torch
 
 from smokesentry import contracts, paths
 from smokesentry.encoder.extract_features import extract, write_baseline_preds
+from smokesentry.encoder.init_backbone import init_backbone
 from smokesentry.encoder.models import MobileNetV3Tile, TileClassifier, build_encoder
 from smokesentry.encoder.train import load_config, train, warmup_cosine
 
@@ -60,3 +62,21 @@ def test_baseline_preds_from_fake_cache(fake_root, tmp_path):
                                fake_root)
     frames = pd.read_parquet(paths.frame_index_path(fake_root))
     contracts.validate_preds(pd.read_parquet(out), frames[frames["split"] == "val"])
+
+
+def test_dinov2_init_and_extract_c4(fake_root, tmp_path):
+    """Offline DINOv2 init + extract: valid [N, 45, 384] float16 C4 + meta (no hub download)."""
+    cfg = load_config("dinov2s_frozen", ["pretrained=false", "seed=0"])
+    run = init_backbone(cfg, tmp_path / "runs", smoke_test=True)
+    files = extract(run, "test-dinov2s-frozen", ["test"], fake_root, max_fires=1, batch_frames=2)
+    assert len(files) == 1
+    contracts.validate_feature_file(files[0], 384)
+    meta = contracts.validate_feature_meta(
+        paths.feature_meta_path("test-dinov2s-frozen", fake_root), 384)
+    assert meta["D"] == 384 and meta["input_size"] == 224
+    assert meta["normalization"] == "imagenet"
+    assert meta["encoder_id"] == "test-dinov2s-frozen"
+    assert meta["arch"] == "dinov2_vits14"
+    assert "git_commit" in meta
+    with np.load(files[0]) as z:
+        assert z["feats"].dtype == np.float16 and z["feats"].shape[1:] == (45, 384)

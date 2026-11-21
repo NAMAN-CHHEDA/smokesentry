@@ -23,8 +23,8 @@ from smokesentry import paths
 from smokesentry.data.boxes import boxes_for_frame, load_boxes
 from smokesentry.data.build_index import load_frame_index
 from smokesentry.data.datasets import load_frame, normalize_tiles
-from smokesentry.data.tiling import TILE, frame_to_tiles
-from smokesentry.encoder.models import DinoV2Tile
+from smokesentry.data.tiling import frame_to_tiles
+from smokesentry.encoder.models import DinoV2Tile, dino_reshape_transform
 from smokesentry.explain.pointing import (
     pointing_hit,
     random_baseline,
@@ -33,8 +33,6 @@ from smokesentry.explain.pointing import (
 )
 from smokesentry.explain.stitch import stitch, write_heatmap
 from smokesentry.utils import today_yyyymmdd
-
-DINO_PATCH = 14
 
 
 class LogitOnly(nn.Module):
@@ -46,13 +44,6 @@ class LogitOnly(nn.Module):
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         return self.clf(x)[1].unsqueeze(-1)
-
-
-def dino_reshape_transform(tokens: torch.Tensor) -> torch.Tensor:
-    """ViT tokens [B, 1 + 16*16, C] -> [B, C, 16, 16] (drops CLS) for Grad-CAM on DINOv2."""
-    side = TILE // DINO_PATCH
-    x = tokens[:, 1:1 + side * side]
-    return x.reshape(x.shape[0], side, side, x.shape[-1]).permute(0, 3, 1, 2)
 
 
 def target_layer_and_transform(clf: nn.Module):
