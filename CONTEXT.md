@@ -1,5 +1,5 @@
 # SmokeSentry — Project Context
-_Last updated: 2026-11-21 (Naman Chheda) — commit 2fc8d81_
+_Last updated: 2026-11-21 (Naman Chheda) — commit 7ed87b3_
 
 <!--
 How to update (AGENTS.md rule 11): every commit that changes anything outside this file must also
@@ -25,7 +25,7 @@ real short sha. Results are copied from runs/*/metrics_*.json only, never typed 
 ## Who is doing what right now
 | Person | Task IDs | Branch | Status |
 |---|---|---|---|
-| Naman Chheda | repo setup (12.1), NC-1–NC-3 starter, smoke test + CONTEXT.md | `nc/diagnostics` | PR open: C8 diagnostics, `--rescore`/`--plots`, alarm-sweep fix, linear probe, training fixes D–G, `scripts/run_diagnostics.md`, and the zero-loss-batch fix (PR #11, merged into the branch). Waiting on the v1.1 design doc file for the doc sync |
+| Naman Chheda | repo setup (12.1), NC-1–NC-3 starter, smoke test + CONTEXT.md | `nc/diagnostics` | PR open: C8 diagnostics, `--rescore`/`--plots`, alarm-sweep fix, linear probe, training fixes D–G, `scripts/run_diagnostics.md`, and the zero-loss-batch fix (PR #11, merged into the branch). Waiting on the v1.1 design doc file for the doc sync. N-2 (sweep launcher) and N-6 (collapse fallbacks) are in progress on `nc/n2-n6-sweep-fallbacks`, stacked on `nc/diagnostics` |
 | Ayush Gawai | AG-0, AG-2–AG-7, real-data runs for the status report | main | data, encoder, temporal, Grad-CAM, and D-Fire test mAP are done (FOR THE REPORT). Next: run `scripts/run_diagnostics.md` (a)–(e) on the GPU machine once `nc/diagnostics` is merged |
 | Manav Patel | M-1–M-8 | `manav/m1-pr2-review` | M-1 complete: PR #2 reviewed (CHANGES_REQUESTED). Encoder/configs OK; optional C8 diagnostics OK. Blocker was the temporal empty-batch detached loss under `min_pos_offset_s=180`; PR #11 fixes it and is merged into `nc/diagnostics` (2fc8d81). Next: re-verify that tip, then approve PR #2. M-2 blocked on A-4 Drive access. M-3 waits for the corrected merged baseline. Status-report MIL run remains `encoder-mnv3l-s0-20261026` (early stop epoch 6; val F1 in Results) |
 | Mansi Verma | MV-1–MV-3 | — | YOLO11s finished 60 epochs (`det-yolo11s-dfire-s0`). Test mAP is in FOR THE REPORT |
@@ -47,6 +47,7 @@ D-Fire detector (`runs/det-yolo11s-dfire-s0/smokesentry_meta.json`, key `val_tes
 ## Decisions log
 | Date | Decision | Why |
 |---|---|---|
+| 2026-11-21 | N-6 collapse fallbacks are config flags, all off by default: `balance_pre_post`, `rank_weight`, `image_pool` / `topk`, and `labels.min_pos_offset_s` for the offset sweep. A non-default flag needs `run_tag` | Sprint plan N-6. Run ids carry no flag values, so an untagged flagged run could overwrite or resume a run with other settings. The top-level flags join the resume identity only when non-default, so runs started before the flags existed still resume and skip |
 | 2026-10-27 | Alarm (θ, k) sweep also tries θ = the tuned frame threshold; C8 reports `alarm.fires_detected`, `baseline_run`, `fa_cap` | The fixed 0.30–0.90 θ grid can lie above every score of a low-confidence model, so cfc-T2 had frame recall 1.0 at threshold 0.05 while no alarm could fire (tie-break then picked θ 0.90) |
 | 2026-10-27 | C8 gains an optional `diagnostics` block (ROC-AUC, AP, F1/P/R at 0.5, always-positive F1, p_smoke summaries) | F1 alone could not tell a collapsed model from a weak one; optional, so old metrics files stay valid |
 | 2026-10-27 | Encoder and temporal heads pick `best.pt` / early-stop by val average precision (`select_metric: ap`) | Tuned F1 on a ~50% positive split is maximized by always-positive, which rewarded collapse |
@@ -88,7 +89,8 @@ rebased commit, listed under the PR's Commits tab.
 
 | Date | Author | Commit | What changed |
 |---|---|---|---|
-| 2026-11-21 | Naman Chheda | pending | Merged PR #11 (zero-loss fix) into `nc/diagnostics` (2fc8d81), then merged `main` (1fd88c8, Manav's M-1 CONTEXT.md commit) into it. The only conflict was CONTEXT.md; resolved by keeping our rows and Manav's M-1 facts. No code conflicts. |
+| 2026-11-21 | Naman Chheda | pending | N-6 collapse fallbacks behind config flags (all off = the PR #2 recipe; an explicit all-off run is tested bit-identical to the default on fake data): balanced pre/post-ignition sampling (`balance_pre_post`), pairwise ranking loss (`rank_weight`), top-k tile-logit pooling (`image_pool=topk`, `topk`), larger offset via `labels.min_pos_offset_s`. `run_tag` is required for any non-default flag. scripts/run_fallbacks.md gives Ayush one command per flag on `mnv3l-v1`. Tests in test_windows, test_models_shapes, test_temporal_train. |
+| 2026-11-21 | Naman Chheda | 7ed87b3 | Merged PR #11 (zero-loss fix) into `nc/diagnostics` (2fc8d81), then merged `main` (1fd88c8, Manav's M-1 CONTEXT.md commit) into it. The only conflict was CONTEXT.md; resolved by keeping our rows and Manav's M-1 facts. No code conflicts. |
 | 2026-11-20 | Manav Patel | 1fd88c8 | M-1: document PR #2 review status. Requested changes on PR #2 until PR #11 (or equivalent) lands the temporal empty-batch detached-loss fix. Encoder/config and optional contracts diagnostics reviewed; ruff pass; CI green; local pytest not independently rerun (no project venv / system deps broken). M-2 still blocked on A-4 Drive access; M-3 waits for the corrected baseline. |
 | 2026-11-19 | Naman Chheda | 1757822 | Fix zero-loss batch in `temporal/train.py`: when every row of a training batch is an early positive (`labels.min_pos_offset_s`), the empty loss term was a detached `zeros(())` and `loss.backward()` raised. Empty terms are now `logit.sum() * 0` (graph-attached), and the training loop skips such a batch with no optimizer step. `keep_rows()` helper; two regression tests in tests/test_temporal_train.py. |
 | 2026-10-27 | Naman Chheda | 839838f | scripts/run_diagnostics.md: GPU-machine steps for Ayush (rescore v1 val runs, linear probe, mnv3l-v2 encoder, temporal T4 heads with temporal_input=both, val eval with plots) and where each number goes in FOR THE REPORT. |

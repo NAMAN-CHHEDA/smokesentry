@@ -24,13 +24,17 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 from omegaconf import DictConfig, OmegaConf
-from torch.utils.data import DataLoader
+from torch.utils.data import DataLoader, WeightedRandomSampler
 
 from smokesentry import paths
 from smokesentry.contracts import validate_feature_meta
 from smokesentry.eval.metrics import f1_score, ranking_metrics
 from smokesentry.temporal.models import SmokeSentryHead, build_head, resolve_temporal_input
-from smokesentry.temporal.windows import TemporalWindowDataset, fire_files_for_split
+from smokesentry.temporal.windows import (
+    TemporalWindowDataset,
+    balanced_sample_weights,
+    fire_files_for_split,
+)
 from smokesentry.utils import (
     get_git_commit,
     loss_keep_mask,
@@ -73,6 +77,61 @@ def min_pos_offset(cfg: DictConfig) -> float | None:
     return None if labels is None else labels.get("min_pos_offset_s")
 
 
+def rank_weight(cfg: DictConfig) -> float:
+    """Weight of the pairwise ranking loss (N-6 fallback b); 0 = off."""
+    return float(cfg.get("rank_weight") or 0.0)
+
+
+def fallback_flags(cfg: DictConfig) -> dict[str, str]:
+    """The N-6 fallback settings that differ from configs/temporal/base.yaml, as {key: str}.
+
+    Empty when every flag is off (the PR #2 recipe). topk only counts with image_pool=topk.
+    """
+    base = OmegaConf.load(paths.configs_dir() / "temporal" / "base.yaml")
+    out = {}
+    for key in ("balance_pre_post", "rank_weight", "image_pool"):
+        if cfg.get(key) != base.get(key):
+            out[key] = str(cfg.get(key))
+    if cfg.get("image_pool") == "topk" and cfg.get("topk") != base.get("topk"):
+        out["topk"] = str(cfg.get("topk"))
+    if min_pos_offset(cfg) != base.labels.min_pos_offset_s:
+        out["labels.min_pos_offset_s"] = str(min_pos_offset(cfg))
+    return out
+
+
+def require_run_tag(cfg: DictConfig) -> None:
+    """A non-default fallback flag needs run_tag: run ids carry no flag values, so without a tag
+    two variants trained on the same day would share a run id and overwrite each other."""
+    flags = fallback_flags(cfg)
+    if flags and not cfg.get("run_tag"):
+        raise ValueError(f"fallback flags {flags} need a run_tag (e.g. run_tag=rank) so this run "
+                         "does not overwrite or resume a run with other settings")
+
+
+def pairwise_rank_loss(logit: torch.Tensor, y: torch.Tensor) -> torch.Tensor:
+    """Mean softplus(-(s_pos - s_neg)) over every (positive, negative) pair. logit [B], y [B].
+
+    Pushes smoke frames above no-smoke frames whatever the base rate, so scores must separate
+    the classes instead of sitting at the prior. A batch with only one class gives a zero that
+    is still attached to the graph (backward works).
+    """
+    pos, neg = logit[y == 1], logit[y == 0]
+    if pos.numel() == 0 or neg.numel() == 0:
+        return logit.sum() * 0.0
+    return F.softplus(-(pos[:, None] - neg[None, :])).mean()
+
+
+def train_sampler(ds: TemporalWindowDataset, cfg: DictConfig,
+                  gen: torch.Generator) -> WeightedRandomSampler | None:
+    """Balanced pre/post-ignition sampler when cfg.balance_pre_post, else None (plain shuffle)."""
+    if not bool(cfg.get("balance_pre_post")):
+        return None
+    tab = ds.item_table()
+    w = balanced_sample_weights(tab["y"], tab["offset_s"], tab["fire"], min_pos_offset(cfg))
+    return WeightedRandomSampler(torch.from_numpy(w), num_samples=len(ds), replacement=True,
+                                 generator=gen)
+
+
 def keep_rows(batch: dict, cfg: DictConfig, training: bool) -> torch.Tensor:
     """[B] bool: rows that count toward the loss. With training=True, positives earlier than
     labels.min_pos_offset_s are dropped (validation keeps every row)."""
@@ -87,7 +146,8 @@ def compute_loss(img_logit: torch.Tensor, tile_logit: torch.Tensor, batch: dict,
     pos_weight_tile). img_logit [B], tile_logit [B, 45]. With training=True, positives earlier
     than labels.min_pos_offset_s are left out of both terms (validation loss keeps them).
     A term with no rows is `logit.sum() * 0`, a zero that is still attached to the graph, so
-    backward() works (a bare zeros(()) has no grad_fn and raises)."""
+    backward() works (a bare zeros(()) has no grad_fn and raises). With cfg.rank_weight > 0 a
+    pairwise ranking loss on the kept image logits is added (N-6 fallback b)."""
     dev = img_logit.device
     keep = keep_rows(batch, cfg, training)
     img_loss = (F.binary_cross_entropy_with_logits(
@@ -99,7 +159,10 @@ def compute_loss(img_logit: torch.Tensor, tile_logit: torch.Tensor, batch: dict,
         tile_logit[known], batch["y_tiles"][known].float(),
         pos_weight=torch.tensor(float(cfg.pos_weight_tile), device=dev))
         if known.any() else tile_logit.sum() * 0.0)
-    return img_loss + float(cfg.tile_loss_weight) * tile_loss
+    loss = img_loss + float(cfg.tile_loss_weight) * tile_loss
+    if rank_weight(cfg) > 0:
+        loss = loss + rank_weight(cfg) * pairwise_rank_loss(img_logit[keep], batch["y"][keep])
+    return loss
 
 
 def _to(batch: dict, device: torch.device) -> dict:
@@ -148,6 +211,7 @@ def train(cfg: DictConfig, data_root: str | Path | None = None,
     max_batches = int(cfg.smoke_test.max_batches) if smoke_test else None
     cfg.temporal_input = resolve_temporal_input(cfg.get("temporal_input"), int(cfg.T))
     metric = str(cfg.get("select_metric", "ap"))
+    require_run_tag(cfg)
     seed_everything(int(cfg.seed))
     run_id = make_run_id(cfg)
     tag = f"-{cfg.run_tag}" if cfg.get("run_tag") else ""
@@ -155,12 +219,16 @@ def train(cfg: DictConfig, data_root: str | Path | None = None,
     if smoke_test:
         run, mode = paths.run_dir(run_id, runs_root), "new"
     else:
+        # Fallback flags join the identity only when non-default, so runs started before the
+        # flags existed (no such keys in their config.yaml) still resume and skip as before.
+        flags = {k: v for k, v in fallback_flags(cfg).items() if "." not in k}
         run, mode = training_run(paths.runs_dir(runs_root), run_id, prefix, {
             "temporal": str(cfg.temporal), "encoder_id": str(cfg.encoder_id),
             "T": str(int(cfg.T)), "seed": str(int(cfg.seed)), "epochs": str(int(cfg.epochs)),
             "aggregator": str(cfg.aggregator), "d": str(int(cfg.d)),
             "lr": f"{float(cfg.lr):.8g}", "temporal_input": str(cfg.temporal_input),
             "select_metric": metric, "pos_weight_img": f"{float(cfg.pos_weight_img):.8g}",
+            **flags,
         }, force)
         if mode == "skip":
             return run
@@ -173,8 +241,9 @@ def train(cfg: DictConfig, data_root: str | Path | None = None,
     val_ds = TemporalWindowDataset(fire_files_for_split(cfg.encoder_id, "val", data_root),
                                    int(cfg.T), float(cfg.dt_clip_min))
     gen = torch.Generator().manual_seed(int(cfg.seed))
-    train_dl = DataLoader(train_ds, batch_size=int(cfg.batch_size), shuffle=True, generator=gen,
-                          num_workers=int(cfg.num_workers))
+    sampler = train_sampler(train_ds, cfg, gen)
+    train_dl = DataLoader(train_ds, batch_size=int(cfg.batch_size), shuffle=sampler is None,
+                          sampler=sampler, generator=gen, num_workers=int(cfg.num_workers))
     val_dl = DataLoader(val_ds, batch_size=int(cfg.batch_size), shuffle=False,
                         num_workers=int(cfg.num_workers))
 

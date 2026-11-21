@@ -16,6 +16,7 @@ from smokesentry.data.tiling import N_TILES
 TEMPORAL_KINDS = ("none", "lstm", "gru", "cfc")
 AGGREGATOR_KINDS = ("transformer", "mean", "max")
 TEMPORAL_INPUTS = ("feats", "delta", "both")
+IMAGE_POOLS = ("head", "topk")  # head: MLP on the pooled token; topk: mean of top-k tile logits
 
 
 def frame_deltas(x: torch.Tensor) -> torch.Tensor:
@@ -91,12 +92,23 @@ class TileTemporal(nn.Module):
 
 
 class CrossTileAggregator(nn.Module):
-    """Mixes information across the 45 tiles; returns image logit [B] and tile logits [B, 45]."""
+    """Mixes information across the 45 tiles; returns image logit [B] and tile logits [B, 45].
+
+    image_pool "head" (default): the image logit comes from an MLP on the pooled token. "topk"
+    (N-6 fallback d): it is the mean of the topk largest tile logits instead, so the frame score
+    is tied to the tile scores. image_head is still built then (unused) so initialisation and
+    state_dict keys match the default.
+    """
 
     def __init__(self, d: int = 128, kind: str = "transformer", layers: int = 2,
-                 heads: int = 4, n_tiles: int = N_TILES, dropout: float = 0.1) -> None:
+                 heads: int = 4, n_tiles: int = N_TILES, dropout: float = 0.1,
+                 image_pool: str = "head", topk: int = 3) -> None:
         super().__init__()
-        self.kind = kind
+        if image_pool not in IMAGE_POOLS:
+            raise ValueError(f"image_pool must be one of {IMAGE_POOLS}, got {image_pool}")
+        if int(topk) < 1:
+            raise ValueError("topk must be >= 1")
+        self.kind, self.image_pool, self.topk = kind, image_pool, int(topk)
         if kind == "transformer":
             self.cls = nn.Parameter(torch.zeros(1, 1, d))
             self.pos = nn.Parameter(torch.zeros(1, n_tiles + 1, d))
@@ -123,7 +135,11 @@ class CrossTileAggregator(nn.Module):
             g, tiles = h.max(1).values, h
         else:
             raise ValueError(self.kind)
-        return self.image_head(g).squeeze(-1), self.tile_head(tiles).squeeze(-1)
+        tile_logit = self.tile_head(tiles).squeeze(-1)                      # [B, 45]
+        if self.image_pool == "topk":
+            k = min(self.topk, tile_logit.shape[1])
+            return tile_logit.topk(k, dim=1).values.mean(1), tile_logit
+        return self.image_head(g).squeeze(-1), tile_logit
 
 
 class SmokeSentryHead(nn.Module):
@@ -131,10 +147,10 @@ class SmokeSentryHead(nn.Module):
     (image logit [B], tile logits [B, 45])."""
 
     def __init__(self, d_in: int, temporal: str, aggregator: str = "transformer", d: int = 128,
-                 **kw) -> None:
+                 image_pool: str = "head", topk: int = 3, **kw) -> None:
         super().__init__()
         self.temporal = TileTemporal(d_in, d, temporal, **kw)
-        self.agg = CrossTileAggregator(d, aggregator)
+        self.agg = CrossTileAggregator(d, aggregator, image_pool=image_pool, topk=topk)
 
     def forward(self, x: torch.Tensor, dt: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         return self.agg(self.temporal(x, dt))
@@ -142,8 +158,11 @@ class SmokeSentryHead(nn.Module):
 
 def build_head(cfg, d_in: int) -> SmokeSentryHead:
     """SmokeSentryHead from a temporal config (keys temporal, aggregator, d, use_dt_feature,
-    cfc_timespans, temporal_input). Configs saved before temporal_input existed mean "feats"."""
+    cfc_timespans, temporal_input, image_pool, topk). Configs saved before temporal_input
+    existed mean "feats"; before image_pool existed, "head"."""
     return SmokeSentryHead(d_in, cfg.temporal, cfg.aggregator, cfg.d,
+                           image_pool=str(cfg.get("image_pool", "head")),
+                           topk=int(cfg.get("topk", 3)),
                            use_dt_feature=bool(cfg.use_dt_feature),
                            cfc_timespans=bool(cfg.cfc_timespans),
                            temporal_input=resolve_temporal_input(
