@@ -142,11 +142,15 @@ def trainable_param_names(module: nn.Module) -> list[str]:
 class TileClassifier(nn.Module):
     """Encoder + small head. forward returns (embedding [B, D], logit [B])."""
 
+    @staticmethod
+    def make_head(D: int) -> nn.Sequential:
+        """Linear(D→256)→ReLU→Dropout(0.1)→Linear(256→1); shared by image/cache-head trainers."""
+        return nn.Sequential(nn.Linear(D, 256), nn.ReLU(), nn.Dropout(0.1), nn.Linear(256, 1))
+
     def __init__(self, encoder: nn.Module) -> None:
         super().__init__()
         self.encoder = encoder
-        self.head = nn.Sequential(nn.Linear(encoder.D, 256), nn.ReLU(),
-                                  nn.Dropout(0.1), nn.Linear(256, 1))
+        self.head = self.make_head(encoder.D)
 
     def forward(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         f = self.encoder(x)

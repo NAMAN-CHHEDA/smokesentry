@@ -1,14 +1,14 @@
 """Train the tile classifier head on a frozen C4 feature cache (design doc tip, M-3).
 
 python -m smokesentry.encoder.train_head_on_cache --encoder-id dinov2s-frozen-v1
-    [--config dinov2s_frozen] [--data-root DIR] [--runs-root runs] [--smoke-test]
-    [key=value ...]
+    --backbone-run runs/<init-or-encoder-run> [--config dinov2s_frozen] [--data-root DIR]
+    [--runs-root runs] [--smoke-test] [key=value ...]
 
-Loads cached tile embeddings [N, 45, D], trains Linear(D→256)→ReLU→Dropout→Linear(256→1)
-with BCE-with-logits (pos_weight from config), AdamW at lr_head, and selects best.pt by
-validation image AP (max over tiles), matching the PR #2 encoder recipe. Never reads test
-for tuning. Smoke-test uses the fake-dinov2s cache (or --encoder-id) and does not download
-DINOv2 weights.
+Loads cached tile embeddings [N, 45, D], trains TileClassifier.make_head(D) with the same
+weak-supervision recipe as ``encoder.train`` (tile BCE on known labels + frame MIL when
+``supervision=mil``, the default here). AdamW at lr_head; best.pt by val image AP. Never
+tunes on test. Outside --smoke-test, --backbone-run is required so best.pt embeds the real
+backbone rather than the offline stub.
 """
 
 from __future__ import annotations
@@ -30,12 +30,14 @@ from smokesentry import paths
 from smokesentry.contracts import validate_feature_meta, validate_preds
 from smokesentry.data.build_index import load_frame_index
 from smokesentry.data.tiling import N_TILES
-from smokesentry.encoder.extract_features import ARCH
+from smokesentry.encoder.extract_features import ARCH, load_encoder_run
 from smokesentry.encoder.models import DinoV2Tile, TileClassifier, build_encoder
 from smokesentry.encoder.train import (
     LOG_FIELDS,
     load_config,
+    mil_loss,
     mil_pool,
+    mil_r_from_cfg,
     select_score,
     tile_loss,
     warmup_cosine,
@@ -50,6 +52,9 @@ from smokesentry.utils import (
     today_yyyymmdd,
     training_run,
 )
+
+# Canonical run-identity flag (string, matching other training_run expect values).
+CACHE_HEAD_FLAG = "1"
 
 
 class CachedTileFrames(Dataset):
@@ -89,22 +94,30 @@ class CachedTileFrames(Dataset):
         }
 
 
-def build_head(D: int) -> nn.Sequential:
-    """Linear(D→256)→ReLU→Dropout(0.1)→Linear(256→1); same as TileClassifier.head."""
-    return nn.Sequential(nn.Linear(D, 256), nn.ReLU(), nn.Dropout(0.1), nn.Linear(256, 1))
+def require_backbone_run(smoke_test: bool, backbone_run: str | Path | None) -> None:
+    """Production runs must pass --backbone-run; smoke-test may use the offline stub."""
+    if not smoke_test and backbone_run is None:
+        raise ValueError(
+            "--backbone-run is required outside --smoke-test so best.pt embeds the real "
+            "DINOv2 (or other) backbone instead of the offline stub")
 
 
-def _save_last(path: Path, payload: dict) -> None:
-    partial = path.with_name("_last.partial")
-    torch.save(payload, partial)
-    partial.replace(path)
+def cache_head_expect(cfg: DictConfig, encoder_id: str, epochs: int, batch_frames: int,
+                      metric: str, min_pos, mil_r: float | None, supervision: str
+                      ) -> dict[str, str]:
+    """Identity dict for training_run / skip detection (all string values)."""
+    return {
+        "name": str(cfg.name), "seed": str(int(cfg.seed)), "epochs": str(epochs),
+        "encoder_id": encoder_id, "batch_frames": str(batch_frames),
+        "select_metric": metric, "min_pos_offset_s": str(min_pos),
+        "mil_r": str(mil_r), "supervision": supervision, "cache_head": CACHE_HEAD_FLAG,
+    }
 
 
 def _classifier_with_head(cfg_name: str, head: nn.Module,
                           backbone_run: str | Path | None = None) -> TileClassifier:
     """TileClassifier with backbone from ``backbone_run`` or an offline stub, plus trained head."""
     if backbone_run is not None:
-        from smokesentry.encoder.extract_features import load_encoder_run
         clf, _ = load_encoder_run(backbone_run, "cpu")
     else:
         enc = build_encoder(str(cfg_name), pretrained=False)
@@ -115,11 +128,17 @@ def _classifier_with_head(cfg_name: str, head: nn.Module,
     return clf
 
 
+def _save_last(path: Path, payload: dict) -> None:
+    partial = path.with_name("_last.partial")
+    torch.save(payload, partial)
+    partial.replace(path)
+
+
 @torch.no_grad()
 def frame_probs_from_cache(head: nn.Module, loader: DataLoader, device: torch.device,
-                           max_batches: int | None = None
+                           max_batches: int | None = None, r: float | None = None
                            ) -> tuple[np.ndarray, np.ndarray]:
-    """(frame labels [N], p_img [N] = sigmoid(max tile logit))."""
+    """(frame labels [N], p_img [N] = sigmoid of pooled tile logits; max if r is None)."""
     head.eval()
     ys, ps = [], []
     for b, batch in enumerate(loader):
@@ -128,7 +147,7 @@ def frame_probs_from_cache(head: nn.Module, loader: DataLoader, device: torch.de
         feats = batch["feats"].to(device)                       # [B, 45, D]
         bsz = feats.shape[0]
         logit = head(feats.flatten(0, 1)).squeeze(-1).float().view(bsz, -1)
-        ps.append(torch.sigmoid(mil_pool(logit)).cpu().numpy())
+        ps.append(torch.sigmoid(mil_pool(logit, r)).cpu().numpy())
         ys.append(batch["label"].numpy())
     return np.concatenate(ys), np.concatenate(ps)
 
@@ -163,17 +182,20 @@ def train_head_on_cache(cfg: DictConfig, encoder_id: str,
                         smoke_test: bool = False, force: bool = False,
                         write_baseline: bool = True,
                         backbone_run: str | Path | None = None) -> Path:
-    """Train head on C4 cache; returns the run folder.
-
-    If ``backbone_run`` is set, ``best.pt`` embeds that run's backbone weights with the new head
-    so ``extract_features`` can refresh tile_logits without re-downloading.
-    """
+    """Train head on C4 cache with tile + MIL losses; returns the run folder."""
+    require_backbone_run(smoke_test, backbone_run)
+    if cfg.get("supervision") is None:
+        cfg.supervision = "mil"  # cache-head default: weak image labels (masks not public)
+    if cfg.get("pos_weight_img") is None:
+        cfg.pos_weight_img = 1.0
     st = cfg.smoke_test
     epochs = int(st.epochs if smoke_test else cfg.epochs)
     batch_frames = int(st.batch_frames if smoke_test else cfg.batch_frames)
     workers = int(st.num_workers if smoke_test else cfg.num_workers)
     max_batches = int(st.max_batches) if smoke_test else None
     max_val = int(st.max_val_frames) if smoke_test else None
+    mil = str(cfg.supervision) == "mil"
+    mil_r = mil_r_from_cfg(cfg)
     metric = str(cfg.get("select_metric", "ap"))
     min_pos = cfg.get("labels", {}).get("min_pos_offset_s") if cfg.get("labels") else None
     seed_everything(int(cfg.seed))
@@ -185,14 +207,13 @@ def train_head_on_cache(cfg: DictConfig, encoder_id: str,
 
     run_id = f"encoder-{cfg.name}-cachehead-s{cfg.seed}-{today_yyyymmdd()}"
     runs = paths.runs_dir(runs_root)
+    expect = cache_head_expect(cfg, encoder_id, epochs, batch_frames, metric, min_pos, mil_r,
+                               str(cfg.supervision))
     if smoke_test:
         run, mode = runs / run_id, "new"
     else:
-        run, mode = training_run(runs, run_id, f"encoder-{cfg.name}-cachehead-s{cfg.seed}-", {
-            "name": str(cfg.name), "seed": str(int(cfg.seed)), "epochs": str(epochs),
-            "encoder_id": encoder_id, "batch_frames": str(batch_frames),
-            "select_metric": metric, "min_pos_offset_s": str(min_pos), "cache_head": "1",
-        }, force)
+        run, mode = training_run(
+            runs, run_id, f"encoder-{cfg.name}-cachehead-s{cfg.seed}-", expect, force)
         if mode == "skip":
             return run
 
@@ -207,7 +228,7 @@ def train_head_on_cache(cfg: DictConfig, encoder_id: str,
                           num_workers=workers)
     val_dl = DataLoader(val_ds, batch_size=batch_frames, shuffle=False, num_workers=workers)
 
-    head = build_head(D).to(device)
+    head = TileClassifier.make_head(D).to(device)
     opt = torch.optim.AdamW(head.parameters(), lr=float(cfg.lr_head),
                             weight_decay=float(cfg.weight_decay))
     steps_per_epoch = min(len(train_dl), max_batches or len(train_dl))
@@ -224,8 +245,10 @@ def train_head_on_cache(cfg: DictConfig, encoder_id: str,
             run_id=run.name, git_commit=get_git_commit(), smoke_test=smoke_test,
             data_root=str(paths.data_root(data_root)), created_utc=now_utc_iso(),
             epochs=epochs, batch_frames=batch_frames, select_metric=metric,
-            min_pos_offset_s=min_pos, encoder_id=encoder_id, cache_head=True,
+            min_pos_offset_s=min_pos, encoder_id=encoder_id,
+            cache_head=CACHE_HEAD_FLAG, mil_r=mil_r, supervision=str(cfg.supervision),
             D=D, arch=ARCH.get(str(cfg.name), meta.get("arch", cfg.name)),
+            backbone_run=None if backbone_run is None else Path(backbone_run).as_posix(),
         )
         OmegaConf.save(OmegaConf.create(resolved), run / "config.yaml")
     else:
@@ -257,15 +280,19 @@ def train_head_on_cache(cfg: DictConfig, encoder_id: str,
                 frame_y = batch["label"].to(device)
                 keep = loss_keep_mask(frame_y, batch["offset_s"].to(device), min_pos)
                 tile_y = batch["tile_labels"].to(device).clone()
-                tile_y[~keep] = -1
+                tile_y[~keep] = -1  # early positives: excluded from tile loss
                 logit = head(feats.flatten(0, 1)).squeeze(-1).float().view(bsz, -1)
+                # Same recipe as encoder.train: tile BCE on known labels, plus MIL on kept frames.
                 loss = tile_loss(logit.flatten(), tile_y.flatten(), float(cfg.pos_weight_tile))
+                if mil:
+                    loss = loss + mil_loss(logit[keep], frame_y[keep],
+                                           float(cfg.pos_weight_img), mil_r)
                 opt.zero_grad(set_to_none=True)
                 loss.backward()
                 opt.step()
                 sched.step()
                 losses.append(loss.item())
-            y, p = frame_probs_from_cache(head, val_dl, device)
+            y, p = frame_probs_from_cache(head, val_dl, device, r=mil_r)
             thr, f1 = best_threshold_on_val(y, p, grid)
             ap = ranking_metrics(y, p)["average_precision"]
             score = select_score(metric, ap, f1)
@@ -277,13 +304,15 @@ def train_head_on_cache(cfg: DictConfig, encoder_id: str,
             fh.flush()
             print(" ".join(f"{k}={v:.4g}" if isinstance(v, float) else f"{k}={v}"
                            for k, v in row.items()))
-            clf = _classifier_with_head(str(cfg.name), head, backbone_run)
             if score > best:
                 best, bad = score, 0
+                clf = _classifier_with_head(str(cfg.name), head, backbone_run)
                 torch.save({"state_dict": clf.state_dict(), "head_state_dict": head.state_dict(),
                             "config": resolved, "epoch": epoch, "val_ap": ap, "val_f1": f1,
                             "val_threshold": thr, "select_metric": metric,
-                            "encoder_id": encoder_id, "D": D}, run / "best.pt")
+                            "encoder_id": encoder_id, "D": D,
+                            "backbone_run": resolved.get("backbone_run"),
+                            }, run / "best.pt")
             else:
                 bad += 1
             _save_last(run / "last.pt", {
@@ -318,11 +347,15 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--force", action="store_true", help="train again even if DONE exists")
     ap.add_argument("--no-baseline", action="store_true", help="skip writing preds_val.parquet")
     ap.add_argument("--backbone-run", type=Path, default=None,
-                    help="encoder run whose backbone weights are copied into best.pt")
+                    help="required outside --smoke-test: run whose backbone is copied into best.pt")
     args, overrides = ap.parse_known_args(argv)
     bad = [o for o in overrides if "=" not in o]
     if bad:
         ap.error(f"unrecognized arguments: {bad} (overrides must be key=value)")
+    try:
+        require_backbone_run(args.smoke_test, args.backbone_run)
+    except ValueError as exc:
+        ap.error(str(exc))
     encoder_id = args.encoder_id or ("fake-dinov2s" if args.smoke_test else "dinov2s-frozen-v1")
     train_head_on_cache(
         load_config(args.config, overrides), encoder_id, args.data_root, args.runs_root,
