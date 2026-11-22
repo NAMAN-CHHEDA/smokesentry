@@ -1,5 +1,22 @@
-# Grid for scripts/run_e2.py (sprint plan N-2; design doc section 9, experiments E2 to E4).
-# Every run is a temporal head on a fixed, cached encoder (features/<encoder_id>/).
+# Grids for scripts/run_e1.py and scripts/run_e2.py (sprint plan; design doc section 9).
+
+# E1: encoder comparison (MobileNetV3 vs DINOv2 frozen vs DINOv2 last-4). One image-train
+# run per (encoder, seed), then C4 extract under encoder_id and val-only eval.
+# config = configs/encoder/<config>.yaml; encoder_id = features/<encoder_id>/ cache name.
+# train_overrides are passed as key=value to encoder.train (real data needs supervision=mil).
+# E1 uses isolated encoder/cache IDs so it cannot overwrite Ayush’s shared A-5 or
+# temporal-sweep artifacts (do not use mnv3l-v2 or dinov2s-frozen-v1 here).
+# Route: image-train via encoder.train (not init_backbone + train_head_on_cache); the
+# M-3 cache-head path keeps its own names (e.g. dinov2s-frozen-v1) for A-5 / sweeps.
+e1:
+  seeds: [0, 1, 2]
+  train_overrides: ["supervision=mil"]
+  encoders:
+    - {label: mnv3l-e1, config: mnv3l, encoder_id: mnv3l-e1}
+    - {label: dinov2s-frozen-e1, config: dinov2s_frozen, encoder_id: dinov2s-frozen-e1}
+    - {label: dinov2s-ft4-e1, config: dinov2s_ft, encoder_id: dinov2s-ft4-e1}
+
+# E2–E4: temporal heads on a fixed, cached encoder (features/<encoder_id>/).
 
 # E2: every kind below at every window, plus "none" (T = 1, current frame only).
 kinds: [lstm, gru, cfc]
