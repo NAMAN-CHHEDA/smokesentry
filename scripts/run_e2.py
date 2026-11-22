@@ -313,7 +313,10 @@ def main(argv: list[str] | None = None) -> None:
                     help="single-frame encoder run whose val FA rate caps the alarm sweep")
     ap.add_argument("--data-root", type=Path, default=None)
     ap.add_argument("--runs-root", type=Path, default=None, help="default: <repo>/runs")
-    ap.add_argument("--date", default=None, help="yyyymmdd for new run ids (default: today)")
+    ap.add_argument("--date", default=None,
+                    help="yyyymmdd shown in --dry-run for runs that do not exist yet "
+                         "(default: today, UTC). Real runs are named by temporal.train "
+                         "with today's UTC date, whatever this says")
     ap.add_argument("--smoke-test", action="store_true", help="tiny runs, for fake data")
     ap.add_argument("--dry-run", action="store_true", help="print the plan; run nothing")
     args = ap.parse_args(argv)
