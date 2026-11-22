@@ -46,6 +46,13 @@ class TemporalWindowDataset(Dataset):
     def feature_dim(self) -> int:
         return int(self.fires[0]["feats"].shape[-1])
 
+    def item_table(self) -> dict[str, np.ndarray]:
+        """Per-item arrays aligned with ``items``: y [N], offset_s [N], fire [N] (fire index)."""
+        fire = np.array([fid for fid, _ in self.items], dtype=np.int64)
+        y = np.array([self.fires[fid]["label"][t] for fid, t in self.items], dtype=np.int64)
+        off = np.array([self.fires[fid]["offset_s"][t] for fid, t in self.items], dtype=np.int64)
+        return {"y": y, "offset_s": off, "fire": fire}
+
     def window(self, fid: int, t: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """(frame indices [T], dt [T] minutes, pad [T] bool) of the window ending at frame t."""
         f = self.fires[fid]
@@ -74,6 +81,30 @@ class TemporalWindowDataset(Dataset):
             "fire_id": f["fire_id"],
             "offset_s": int(f["offset_s"][t]),
         }
+
+
+def balanced_sample_weights(y: np.ndarray, offset_s: np.ndarray, fire: np.ndarray,
+                            min_pos_offset_s: float | None = None) -> np.ndarray:
+    """Sampling weights [N] that balance pre- and post-ignition frames within each fire.
+
+    N-6 fallback (a). Each fire keeps a total weight equal to its number of eligible frames, split
+    half to its negatives (label 0) and half to its positives (label 1); a fire with only one class
+    puts all of it there. Positives earlier than ``min_pos_offset_s`` (0 <= offset < min) are the
+    ones the training loss ignores (utils.loss_keep_mask), so they get weight 0 and are never drawn.
+    """
+    y, offset_s, fire = np.asarray(y), np.asarray(offset_s), np.asarray(fire)
+    early = (y == 1) & (offset_s < float(min_pos_offset_s)) if min_pos_offset_s else y < 0
+    w = np.zeros(len(y), dtype=np.float64)
+    for f in np.unique(fire):
+        in_fire = fire == f
+        pos = in_fire & (y == 1) & ~early
+        neg = in_fire & (y == 0)
+        mass = float(pos.sum() + neg.sum())
+        n_classes = int(pos.any()) + int(neg.any())
+        for group in (pos, neg):
+            if group.any():
+                w[group] = mass / n_classes / group.sum()
+    return w
 
 
 def fire_files_for_split(encoder_id: str, split: str,
