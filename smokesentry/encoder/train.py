@@ -96,9 +96,14 @@ def mil_loss(logits: torch.Tensor, frame_labels: torch.Tensor, pos_weight: float
         pos_weight=torch.tensor(float(pos_weight), device=bag.device))
 
 
-def _mil_r(cfg: DictConfig) -> float | None:
+def mil_r_from_cfg(cfg: DictConfig) -> float | None:
+    """Read mil.r from config: None = max pool; a float = log-sum-exp temperature."""
     r = cfg.get("mil", {}).get("r") if cfg.get("mil") is not None else None
     return None if r is None else float(r)
+
+
+# Back-compat alias used by older call sites / tests.
+_mil_r = mil_r_from_cfg
 
 
 def tile_loss(logits: torch.Tensor, labels: torch.Tensor, pos_weight: float) -> torch.Tensor:
@@ -157,7 +162,7 @@ def train(cfg: DictConfig, data_root: str | Path | None = None,
     workers = int(st.num_workers if smoke_test else cfg.num_workers)
     max_batches = int(st.max_batches) if smoke_test else None
     mil = str(cfg.supervision) == "mil"
-    mil_r = _mil_r(cfg)
+    mil_r = mil_r_from_cfg(cfg)
     metric = str(cfg.get("select_metric", "ap"))
     min_pos = cfg.get("labels", {}).get("min_pos_offset_s") if cfg.get("labels") else None
     seed_everything(int(cfg.seed))
