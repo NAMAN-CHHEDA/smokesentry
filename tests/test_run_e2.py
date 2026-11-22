@@ -200,8 +200,10 @@ def test_e2_e3_e4_run_skip_and_manifest_on_fake_data(run_e2, fake_root, baseline
     assert OmegaConf.load(runs / nots / "config.yaml").cfc_timespans is False
     cfc_runs = sorted(r.name for r in runs.glob("temporal-cfc-fake-mnv3l-T2*-s0-*"))
     # the e2 reference once (not retrained for e3 or e4), plus the e4 and e3 variants
-    assert cfc_runs == [f"temporal-cfc-fake-mnv3l-T2-{tag}s0-{DATE}"
-                        for tag in ("max-", "mean-", "nots-", "")]
+    # (the date in a real run's name is today's UTC date from temporal.train, not --date)
+    expect = [re.compile(rf"temporal-cfc-fake-mnv3l-T2-{tag}s0-\d{{8}}")
+              for tag in ("max-", "mean-", "nots-", "")]
+    assert len(cfc_runs) == 4 and all(p.fullmatch(n) for p, n in zip(expect, cfc_runs, strict=True))
 
 
 def test_other_encoder_size_runs_too(run_e2, fake_root, tmp_path):

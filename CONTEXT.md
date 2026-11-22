@@ -1,5 +1,5 @@
 # SmokeSentry — Project Context
-_Last updated: 2026-11-21 (Naman Chheda) — commit b3aee63_
+_Last updated: 2026-11-22 (Naman Chheda) — commit f819674_
 
 <!--
 How to update (AGENTS.md rule 11): every commit that changes anything outside this file must also
@@ -13,7 +13,7 @@ real short sha. Results are copied from runs/*/metrics_*.json only, never typed 
 - Real data (2026-10-26, on the GPU machine (Ayush's workstation; ask Ayush for access); runs and index live only there): FIgLib download/index/stats, MIL encoder, five temporal val runs, Grad-CAM on the check set, YOLO11s on D-Fire all finished.
 - Problem: the val results collapse to always-positive (Known issues), so they do not compare models yet. The diagnostics tooling and training fixes (PR #2, with the zero-loss-batch fix from PR #11) are merged into main (merge commit `b3aee63`, 2026-11-21), approved by Manav as a correctness and infrastructure check only; no claim about real-data GPU performance or model quality. The GPU runs are `scripts/run_diagnostics.md`.
 - PR #1 (real data) was squash-merged into main on 2026-10-27.
-- In open PR #13 (`nc/n2-n6-sweep-fallbacks`), not on main yet: `scripts/run_e2.py` (N-2) plans and runs the E2/E3/E4 temporal sweeps on val and writes `runs/sweep_manifest.csv` (`--dry-run` first); the N-6 collapse fallbacks are config flags, all off by default (`scripts/run_fallbacks.md`). Ayush needs both for A-7.
+- PR #13 is merged into main (merge commit `f819674`, 2026-11-22): `scripts/run_e2.py` (N-2) plans and runs the E2/E3/E4 temporal sweeps on val and writes `runs/sweep_manifest.csv` (`--dry-run` first); the N-6 collapse fallbacks are config flags, all off by default (`scripts/run_fallbacks.md`). Ayush: this unblocks A-7 (commands in Next steps 9).
 - Open: masks are not public (encoder is MIL); design doc in the repo is still v1.0 (the v1.1 file has not been committed, so the v1.1 sync is waiting).
 
 ## Deadlines
@@ -30,10 +30,10 @@ real short sha. Results are copied from runs/*/metrics_*.json only, never typed 
 ## Who is doing what right now
 | Person | Task IDs | Branch | Status |
 |---|---|---|---|
-| Naman Chheda | repo setup (12.1), NC-1–NC-3 starter, smoke test + CONTEXT.md; sprint N-1, N-2, N-6 | `nc/n2-n6-sweep-fallbacks` | N-1 done: PR #2 merged into main (`b3aee63`). PR #13 open: N-2 sweep launcher and N-6 collapse fallbacks. Next: N-5 decision memo, N-9 design doc v1.2 (still waiting on the v1.1 file), CODEOWNERS and protecting `main` |
-| Ayush Gawai | AG-0, AG-2–AG-7, real-data runs for the status report | main | data, encoder, temporal, Grad-CAM, and D-Fire test mAP are done (FOR THE REPORT). Next: pull main (PR #2 is merged), run `scripts/run_diagnostics.md` (a)–(e) on the GPU machine and post the A-5 retrain (`mnv3l-v2`) result, then run the sweep with `scripts/run_e2.py` once PR #13 is merged. His sprint PRs #3–#10 are stacked on `nc/diagnostics`: retarget each to main, in order |
-| Manav Patel | M-1–M-8 | — | M-1 done: PR #2 reviewed, changes requested until the empty-batch fix (PR #11) was in, then approved at `7ed87b3`; PR #2 is merged into main (`b3aee63`). Next, in order: M-3 (DINOv2 code and the exact commands for Ayush; A-6 waits on it), M-4 (`scripts/run_e1.py`), M-5 (latency), M-7 (fresh-clone check, due Sun Nov 22). M-2 is blocked on Drive access (A-4). Branch from main, one PR per task, CONTEXT.md changes in the PR, never straight to main |
-| Mansi Verma | MV-1–MV-3 | — | YOLO11s finished 60 epochs (`det-yolo11s-dfire-s0`). Test mAP is in FOR THE REPORT |
+| Naman Chheda | repo setup (12.1), NC-1–NC-3 starter, smoke test + CONTEXT.md; sprint N-1, N-2, N-6 | `nc/fix-e2-date-test` | N-1, N-2 and N-6 done: PR #2 (`b3aee63`) and PR #13 (`f819674`) are merged. Reviewed Manav's PR #14: changes requested (see his row). Next: N-5 decision memo (needs Ayush's A-5 result), N-3/N-4/N-7 after the A-7 sweep, N-9 design doc v1.2 (still waiting on the v1.1 file), CODEOWNERS and protecting `main` |
+| Ayush Gawai | AG-0, AG-2–AG-7, real-data runs for the status report | main | data, encoder, temporal, Grad-CAM, and D-Fire test mAP are done (FOR THE REPORT). No commits, comments or PR updates since 2026-11-16 (last recorded: A-5 `mnv3l-v2` at 8 epochs). Now unblocked: `git pull` main (PR #2 and PR #13 are merged), post the A-5 result, run `scripts/run_diagnostics.md` (a)–(e), then the sweep with `scripts/run_e2.py` (Next steps 9). His PRs #3–#10 are stacked on `nc/diagnostics`: retarget each to main, in order |
+| Manav Patel | M-1–M-8 | `manav/m3-dinov2` | M-1 done (PR #2 approved and merged). M-3 is PR #14: Naman requested changes on 2026-11-21 at `1dc6598`: (1) the cache-head trainer has no MIL supervision, so on real data (no positive tile labels) it cannot learn from positives; (2) resume identity never matches (`cache_head` "1" vs saved `True`); (3) `--backbone-run` must be required outside smoke tests (else `best.pt` holds the random stub backbone); (4) `explain/gradcam.py` is Mansi's file: revert or get her OK. The extraction, freeze map, reshape transform, config and tests are fine. Then M-4, M-5, M-7 (due Sun Nov 22). M-2 is blocked on Drive access (A-4). CONTEXT.md changes go in the PR |
+| Mansi Verma | MV-1–MV-3; sprint S-1–S-9 | — | YOLO11s finished 60 epochs (`det-yolo11s-dfire-s0`); test mAP is in FOR THE REPORT. No commits, branches, PRs or comments from Mansi in the repo as of 2026-11-21, so the sprint tasks (S-1 backup compute, S-3 detector data, S-4 `detector/predict.py`, S-5 Grad-CAM redo, S-6 cloud tags, S-7 references, S-8 deck, S-9 report) have no visible progress. Naman to ask her for status |
 
 ## Results so far
 Numbers are copied from `runs/*/metrics_*.json` only, never typed from memory.
@@ -98,7 +98,9 @@ rebased commit, listed under the PR's Commits tab.
 
 | Date | Author | Commit | What changed |
 |---|---|---|---|
-| 2026-11-21 | Naman Chheda | pending | Merged main (b3aee63, the PR #2 merge) into the PR #13 branch; only CONTEXT.md conflicted. CONTEXT.md brought up to date after the PR #2 merge (Current state, Deadlines, Who is doing what, Decisions, Known issues, Next steps). New AGENTS.md rule 12, also in CLAUDE.md and the Cursor rule: record a finished or merged feature, and anything teammates need for their own work, in CONTEXT.md. |
+| 2026-11-22 | Naman Chheda | pending | Fix a date-dependent test: `test_run_e2` expected run names dated 20261121, but `temporal.train` names real runs with today's UTC date, so the test (and CI) failed after UTC midnight. The test now matches any date; `run_e2.py --date` help says it only affects names shown in `--dry-run`. CONTEXT.md records the PR #13 merge and refreshes the Ayush, Manav and Mansi rows. |
+| 2026-11-22 | Naman Chheda | f819674 | PR #13 merged into main (merge commit, branch kept): N-2 sweep launcher `scripts/run_e2.py` + `configs/sweep.yaml`, N-6 collapse fallbacks, `scripts/run_fallbacks.md`, AGENTS.md rule 12. Unblocks Ayush's A-7. On main: `ruff` clean; `pytest -q` 181 passed, 1 failed (the date test fixed in the next row). |
+| 2026-11-21 | Naman Chheda | 8656b80 | Merged main (b3aee63, the PR #2 merge) into the PR #13 branch; only CONTEXT.md conflicted. CONTEXT.md brought up to date after the PR #2 merge (Current state, Deadlines, Who is doing what, Decisions, Known issues, Next steps). New AGENTS.md rule 12, also in CLAUDE.md and the Cursor rule: record a finished or merged feature, and anything teammates need for their own work, in CONTEXT.md. |
 | 2026-11-21 | Naman Chheda | b3aee63 | PR #2 merged into main (merge commit, not a squash; branch kept): C8 diagnostics, `--rescore` / `--plots`, alarm-sweep fix, linear probe, training fixes D–G, the zero-loss-batch fix (PR #11) and `scripts/run_diagnostics.md`. Approved by Manav. On main: `ruff check .` clean, `pytest -q` 152 passed. |
 | 2026-11-21 | Naman Chheda | cd3bc5d | Merged `main` (905fe88, Manav's M-1 approval record, CONTEXT.md only) into `nc/diagnostics` so PR #2 is conflict-free again. Kept both sides' CONTEXT.md content; no code changes in this merge. Manav approved PR #2 at 7ed87b3. |
 | 2026-11-21 | Manav Patel | 905fe88 | M-1: record PR #2 approval after final re-check at tip `7ed87b3` (PR #11 empty-batch fix included via `2fc8d81`). Verified graph-attached empty loss, fully masked batch skip, regression tests, ruff, green CI; local pytest/smoke_test not independently re-run (no project venv). Approved PR #2; did not merge. M-2 still blocked on A-4 Drive access; M-3 waits for merge to main. |
@@ -144,14 +146,14 @@ rebased commit, listed under the PR's Commits tab.
 
 ## Next steps
 1. Everyone: `git pull` main, `git config core.hooksPath .githooks`, read this file, run `python scripts/smoke_test.py`.
-2. Naman: PR #13 (N-2 sweep launcher + N-6 fallbacks): merge when CI is green. PR #2 is merged (`b3aee63`).
+2. Naman: PR #2 and PR #13 are merged. Next: re-review Manav's PR #14 when he pushes fixes; ask Ayush for the A-5 result and Mansi for her status; then N-5 (below).
 3. Ayush: `git pull` main, then run `scripts/run_diagnostics.md` (a)–(e) on the GPU machine and copy every number, with its source file, into FOR THE REPORT. None of the val results go in the status report as a model comparison until (a) and (b) are in. Post the A-5 retrain result.
 4. Naman: commit the v1.1 design doc, then sync the repo to it (httpx, CI triggers, rule 7 wording, windows dt, CfC timespans, pTTD horizon, baseline cap, detector p_tiles, cloud_tags format, run-id format).
 5. Naman: replace the CODEOWNERS placeholders with real usernames and protect `main` (PRs only, 1 approval, CI must pass).
 6. Manav: M-3 first (DINOv2 code and the exact commands for Ayush; A-6 waits on it), then M-4, M-5 and M-7 (due Sun Nov 22). M-2 when Drive access exists. Branch from main, one PR per task, CONTEXT.md changes in the PR. Own `smokesentry/encoder/` and `configs/encoder/` from here.
 7. Mansi: review YOLO11s `det-yolo11s-dfire-s0` (on the GPU machine) and own the detector from here.
 8. All: status report by Wed Oct 28, 4:59 pm PT; every number from a C8 file or `docs/data_stats.md`.
-9. Ayush (A-7, once `nc/n2-n6-sweep-fallbacks` is merged): `python scripts/run_e2.py --encoder-id <encoder> --experiment e2 --dry-run`, read the plan, then run it with `--seeds 0`, then `--seeds 1 2`; `--experiment e3` and `e4` take the best e2 configuration from `runs/sweep_manifest.csv`. If the heads still collapse, `scripts/run_fallbacks.md` tries each N-6 flag.
+9. Ayush (A-7; PR #13 is merged, so `git pull` main first): `python scripts/run_e2.py --encoder-id <encoder> --experiment e2 --baseline-run runs/<encoder run> --dry-run`, read the plan, then run it with `--seeds 0`, then `--seeds 1 2`; `--experiment e3` and `e4` take the best e2 configuration from `runs/sweep_manifest.csv`. A failed run is recorded and the sweep carries on. If the heads still collapse, `scripts/run_fallbacks.md` tries each N-6 flag (always with `run_tag`).
 10. Naman (N-5): once Ayush posts the A-5 result and the DINOv2 probe, decide with the team whether to continue the temporal study or switch to the honest negative-result report (sprint plan section 10). The plan's Nov 18, 9 pm gate has already passed.
 
 ## How to run
