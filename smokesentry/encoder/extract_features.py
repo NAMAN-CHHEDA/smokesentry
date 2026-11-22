@@ -4,6 +4,9 @@ baseline p_smoke = max sigmoid(tile_logits) (design doc sections 7 and 8.2, task
 python -m smokesentry.encoder.extract_features --run runs/<encoder-run> --encoder-id mnv3l-v1
     [--splits train val test ...] [--baseline-splits val test] [--data-root DIR]
 
+Frozen DINOv2 (D=384): init with ``python -m smokesentry.encoder.init_backbone
+--config dinov2s_frozen``, then extract with ``--encoder-id dinov2s-frozen-v1``.
+
 Features are computed in eval mode without augmentation, one file per fire, rows sorted by
 offset_s, missing frames absent.
 """

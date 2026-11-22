@@ -1,4 +1,5 @@
 # DINOv2 ViT-S/14 with the last 4 blocks unfrozen (owner: Manav). Design doc section 8.2.
+# build_encoder("dinov2s-ft4") sets unfreeze_last=4 (blocks[-4:] + final norm); earlier blocks stay frozen.
 name: dinov2s-ft4
 pretrained: true
 seed: 0
