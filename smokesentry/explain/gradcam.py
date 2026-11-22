@@ -3,6 +3,12 @@
 
 python -m smokesentry.explain.gradcam --encoder-run runs/<encoder-run> --split check
     [--fires F1 F2] [--methods gradcam gradcampp] [--xai-run-id xai-...] [--data-root DIR]
+
+Task S-5. On the check split only the frames that have a public box are explained (that is all
+the pointing game needs). On any other split (the 3 demo fires from test) every selected frame
+gets a heatmap; pass --all-frames to explain every check frame too. Per frame it writes C7,
+pointing.csv (fire_id, offset_s, method, hit) and pointing_baseline.csv (fire_id, offset_s,
+box_share = random-point hit chance). Combine runs with smokesentry.explain.pointing_table.
 """
 
 from __future__ import annotations
@@ -29,6 +35,7 @@ from smokesentry.explain.pointing import (
     pointing_hit,
     random_baseline,
     summarize_pointing,
+    write_baseline_csv,
     write_pointing_csv,
 )
 from smokesentry.explain.stitch import stitch, write_heatmap
@@ -80,6 +87,35 @@ def frame_heatmap(clf: nn.Module, frame: torch.Tensor, method: str = "gradcam") 
     return stitch(tile_cams(clf, tiles, method), probs)
 
 
+def select_frames(frames: pd.DataFrame, boxes: pd.DataFrame, split: str,
+                  fires: list[str] | None = None, positives_only: bool = False,
+                  all_frames: bool = False, limit: int | None = None) -> pd.DataFrame:
+    """C1 rows to explain, sorted by (fire_id, offset_s).
+
+    On the check split only frames with a public box are kept (unless all_frames); other
+    splits (the demo fires) keep every selected frame, since they have no boxes at all.
+    """
+    if fires:
+        frames = frames[frames["fire_id"].isin(fires)]
+    if positives_only:
+        frames = frames[frames["label"] == 1]
+    frames = frames.sort_values(["fire_id", "offset_s"])
+    if split == "check" and not all_frames and not boxes.empty:
+        keys = set(zip(boxes["fire_id"], boxes["offset_s"].astype(int), strict=True))
+        keep = [(f, int(o)) in keys for f, o in zip(frames["fire_id"], frames["offset_s"],
+                                                    strict=True)]
+        frames = frames.loc[np.asarray(keep, dtype=bool)]
+    return frames if limit is None else frames.iloc[:limit]
+
+
+def xai_run_id(method: str, cfg, given: str | None, n_methods: int) -> str:
+    """Default xai-{method}-{encoder}-s{seed}-{date}; a given id gets -{method} when several
+    methods run, so Grad-CAM and Grad-CAM++ never overwrite each other's pointing.csv."""
+    if given is None:
+        return f"xai-{method}-{cfg.name}-s{cfg.seed}-{today_yyyymmdd()}"
+    return f"{given}-{method}" if n_methods > 1 else given
+
+
 def main(argv: list[str] | None = None) -> None:
     from smokesentry.encoder.extract_features import load_encoder_run
 
@@ -92,31 +128,23 @@ def main(argv: list[str] | None = None) -> None:
                     choices=["gradcam", "gradcampp"])
     ap.add_argument("--xai-run-id", default=None)
     ap.add_argument("--positives-only", action="store_true")
+    ap.add_argument("--all-frames", action="store_true",
+                    help="on the check split, also explain frames without a box")
     ap.add_argument("--limit", type=int, default=None, help="cap frames after sorting (smoke runs)")
     ap.add_argument("--data-root", type=Path, default=None)
     ap.add_argument("--runs-root", type=Path, default=None)
     args = ap.parse_args(argv)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     clf, cfg = load_encoder_run(args.encoder_run, device)
-    frames = load_frame_index(args.data_root, args.split)
-    if args.fires:
-        frames = frames[frames["fire_id"].isin(args.fires)]
-    if args.positives_only:
-        frames = frames[frames["label"] == 1]
-    frames = frames.sort_values(["fire_id", "offset_s"])
     boxes = load_boxes(args.data_root)
-    if not boxes.empty:
-        keys = set(zip(boxes["fire_id"], boxes["offset_s"].astype(int), strict=True))
-        keep = [(f, int(o)) in keys for f, o in zip(frames["fire_id"], frames["offset_s"],
-                                                    strict=True)]
-        frames = frames.loc[np.asarray(keep, dtype=bool)]
-    if args.limit is not None:
-        frames = frames.iloc[: args.limit]
+    frames = select_frames(load_frame_index(args.data_root, args.split), boxes, args.split,
+                           fires=args.fires, positives_only=args.positives_only,
+                           all_frames=args.all_frames, limit=args.limit)
     print(f"{len(frames)} frames, {frames['fire_id'].nunique() if len(frames) else 0} fires")
     for method in args.methods:
-        run_id = args.xai_run_id or f"xai-{method}-{cfg.name}-s{cfg.seed}-{today_yyyymmdd()}"
+        run_id = xai_run_id(method, cfg, args.xai_run_id, len(args.methods))
         run = paths.run_dir(run_id, args.runs_root)
-        rows, baselines = [], []
+        rows, baselines, base_rows = [], [], []
         for row in frames.itertuples(index=False):
             heat_path = paths.heatmap_path(run, row.fire_id, int(row.offset_s))
             if heat_path.is_file():
@@ -133,9 +161,12 @@ def main(argv: list[str] | None = None) -> None:
                 rows.append({"fire_id": row.fire_id, "offset_s": int(row.offset_s),
                              "method": method, "hit": bool(pointing_hit(heat, proc))})
                 baselines.append(random_baseline(proc))
+                base_rows.append({"fire_id": row.fire_id, "offset_s": int(row.offset_s),
+                                  "box_share": baselines[-1]})
         print(f"{method}: heatmaps in {run / 'heatmaps'}")
         if rows:
             write_pointing_csv(rows, run)
+            write_baseline_csv(base_rows, run)
             summary = summarize_pointing(pd.DataFrame(rows)).iloc[0]
             payload = {"method": method, "hit_rate": float(summary["hit_rate"]),
                        "n": int(summary["n"]),
