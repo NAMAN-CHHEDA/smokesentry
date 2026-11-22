@@ -1,0 +1,23 @@
+# Latency benchmark defaults (owner: Manav). Design doc MP-7 / sprint M-5.
+# Inference only: excludes weight download, construction, checkpoint I/O, warm-up,
+# filesystem reads, and JSON serialization. See smokesentry/encoder/latency.py.
+warmup_iterations: 50
+timed_iterations: 200
+batch_size: 1              # frames; each frame is N_TILES tiles from tiling.py
+seed: 0
+dtype: float32
+encoder_name: mnv3l        # build_encoder name for --encoder mnv3l
+dinov2_name: dinov2s-frozen  # architecture used for --encoder dinov2s
+temporal_config: none      # configs/temporal/<name>.yaml; T=1 is the smallest valid context
+aggregator: transformer
+d: 128
+use_dt_feature: true
+cfc_timespans: true
+temporal_input: auto
+image_pool: head
+topk: 3
+
+smoke_test:
+  warmup_iterations: 2
+  timed_iterations: 3
+  pretrained: false
