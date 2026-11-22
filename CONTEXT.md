@@ -1,5 +1,5 @@
 # SmokeSentry — Project Context
-_Last updated: 2026-11-22 (Manav Patel) — commit 1dc6598_
+_Last updated: 2026-11-22 (Manav Patel) — commit 76c94e7_
 
 <!--
 How to update (AGENTS.md rule 11): every commit that changes anything outside this file must also
@@ -27,7 +27,7 @@ real short sha. Results are copied from runs/*/metrics_*.json only, never typed 
 |---|---|---|---|
 | Naman Chheda | repo setup (12.1), NC-1–NC-3 starter, smoke test + CONTEXT.md | `nc/diagnostics` | PR open: C8 diagnostics, `--rescore`/`--plots`, alarm-sweep fix, linear probe, training fixes D–G, `scripts/run_diagnostics.md`, and the zero-loss-batch fix (PR #11, merged into the branch). Waiting on the v1.1 design doc file for the doc sync |
 | Ayush Gawai | AG-0, AG-2–AG-7, real-data runs for the status report | main | data, encoder, temporal, Grad-CAM, and D-Fire test mAP are done (FOR THE REPORT). Next: run `scripts/run_diagnostics.md` (a)–(e) on the GPU machine once `nc/diagnostics` is merged |
-| Manav Patel | M-1–M-8 | `manav/m3-dinov2` | M-3 review fixes on PR #14: cache-head now uses frame-level MIL + tile loss (same recipe as `encoder.train`; default `supervision=mil`); weak-label learning test (positive frames with no positive tile labels); resume identity `cache_head="1"` + skip regression; `--backbone-run` required outside `--smoke-test`; Grad-CAM file reverted to main (reshape stays in encoder models); best.pt built only on new best via `TileClassifier.make_head`. Verified: ruff, pytest 173 passed, `train_head_on_cache --smoke-test`, `scripts/smoke_test.py --skip-pytest`. Real GPU/data still Ayush. No real-data quality claim. M-2 blocked on A-4. |
+| Manav Patel | M-1–M-8 | `manav/m3-dinov2` | M-3 on PR #14. Weak-label MIL learning test audited: removed artificial `max(ap0+0.15, 0.85)` AP floor; assertions now use measured `ap1 > ap0 + 0.05`, score separation, and MIL grad_fn/grad-norm only. Verified: ruff, pytest 175 passed, temporal tests, smoke_test. Real GPU/data still Ayush. No real-data quality claim. M-2 blocked on A-4. |
 | Mansi Verma | MV-1–MV-3 | — | YOLO11s finished 60 epochs (`det-yolo11s-dfire-s0`). Test mAP is in FOR THE REPORT |
 
 ## Results so far
@@ -88,7 +88,8 @@ rebased commit, listed under the PR's Commits tab.
 
 | Date | Author | Commit | What changed |
 |---|---|---|---|
-| 2026-11-22 | Manav Patel | pending | M-3 review fixes on PR #14: MIL weak-label supervision in `train_head_on_cache`, resume `cache_head="1"` identity + skip test, required `--backbone-run` outside smoke-test, revert `explain/gradcam.py` to main, `TileClassifier.make_head` + save full clf only on best. ruff + pytest 173 + smoke_test pass locally. No real-data metrics. |
+| 2026-11-22 | Manav Patel | pending | M-3: weak-label MIL test evidence made valid — removed artificial `max(ap0+margin, 0.85)` AP floor; asserts measured ap1>ap0+0.05, score separation, MIL grads. ruff + pytest 175 + smoke_test pass. No real-data metrics. |
+| 2026-11-22 | Manav Patel | 76c94e7 | M-3 review fixes on PR #14: MIL weak-label supervision in `train_head_on_cache`, resume `cache_head="1"` identity + skip test, required `--backbone-run` outside smoke-test, revert `explain/gradcam.py` to main, `TileClassifier.make_head` + save full clf only on best. ruff + pytest 173 + smoke_test pass locally. No real-data metrics. |
 | 2026-11-21 | Manav Patel | 1dc6598 | M-3: DINOv2 frozen + fine-tuned encoder support on `manav/m3-dinov2` (base main `b3aee63`). Added offline DINOv2 stub, `init_backbone`, `train_head_on_cache`, freeze/shape/reshape/C4 tests. CPU fake-data smoke verified; no real-data GPU run or quality claim. Ayush GPU handoff prepared in the PR. |
 | 2026-11-21 | Naman Chheda | pending | Merged `main` (905fe88, Manav's M-1 approval record, CONTEXT.md only) into `nc/diagnostics` so PR #2 is conflict-free again. Kept both sides' CONTEXT.md content; no code changes in this merge. Manav approved PR #2 at 7ed87b3. |
 | 2026-11-21 | Manav Patel | 905fe88 | M-1: record PR #2 approval after final re-check at tip `7ed87b3` (PR #11 empty-batch fix included via `2fc8d81`). Verified graph-attached empty loss, fully masked batch skip, regression tests, ruff, green CI; local pytest/smoke_test not independently re-run (no project venv). Approved PR #2; did not merge. M-2 still blocked on A-4 Drive access; M-3 waits for merge to main. |

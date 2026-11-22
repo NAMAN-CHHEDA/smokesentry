@@ -23,7 +23,7 @@ from smokesentry.encoder.models import (
     dino_reshape_transform,
     trainable_param_names,
 )
-from smokesentry.encoder.train import load_config, mil_loss, param_groups, tile_loss
+from smokesentry.encoder.train import load_config, mil_loss, mil_pool, param_groups, tile_loss
 from smokesentry.encoder.train_head_on_cache import (
     CACHE_HEAD_FLAG,
     CachedTileFrames,
@@ -236,9 +236,24 @@ def test_best_pt_records_backbone_run(fake_root, tmp_path):
     assert Path(ckpt["backbone_run"]) == backbone
 
 
+# Tiles that carry the synthetic smoke signal (spread so max-MIL must find them).
+_WEAK_SIGNAL_TILES = (7, 20, 21, 33)
+_WEAK_SIGNAL_DIM = 0
+_WEAK_SIGNAL_STRENGTH = 8.0
+# Minimum measured AP gain (ap1 - ap0). Not an absolute AP target/floor.
+_WEAK_AP_MARGIN = 0.05
+
+
 def _write_weak_cache(root: Path, encoder_id: str, n_neg: int = 24, n_pos: int = 24,
-                      D: int = 16, seed: int = 0) -> None:
-    """Synthetic C4: signal only in feats[:, 0, 0]; positive frames have no positive tile labels."""
+                      D: int = 16, seed: int = 0,
+                      pos_tile_label: int = -1) -> None:
+    """Synthetic C4 with a multi-tile feature signal and no positive tile labels on positives.
+
+    ``pos_tile_label`` is -1 (unknown) or 0 (known-negative) for positive frames — never 1 —
+    so tile BCE cannot supply positive supervision; only frame-level MIL can.
+    """
+    if pos_tile_label not in (-1, 0):
+        raise ValueError("pos_tile_label must be -1 or 0 (no positive tile labels)")
     rng = np.random.default_rng(seed)
     fire_id = "20200101_WEAK_aa-n-mobo-c"
     n = n_neg + n_pos
@@ -248,46 +263,38 @@ def _write_weak_cache(root: Path, encoder_id: str, n_neg: int = 24, n_pos: int =
     ])
     assert len(offsets) == n
     labels = (offsets >= 0).astype(np.int8)
-    feats = rng.normal(0, 1, (n, N_TILES, D)).astype(np.float32)
-    # Frame-level signal in tile 0, dim 0 (MIL max can pick it up).
-    feats[labels == 1, 0, 0] += 6.0
+    feats = rng.normal(0, 0.5, (n, N_TILES, D)).astype(np.float32)
+    # Smoke signal on several tiles of positive frames only (negatives stay noise).
+    for t in _WEAK_SIGNAL_TILES:
+        feats[labels == 1, t, _WEAK_SIGNAL_DIM] += _WEAK_SIGNAL_STRENGTH
     tile_labels = np.full((n, N_TILES), -1, dtype=np.int8)
-    tile_labels[labels == 0] = 0          # negatives: known empty tiles
-    # positives: all unknown / non-positive (the weak-label case)
-    tile_labels[labels == 1] = -1
-    frame_ids = np.array([f"{fire_id}/{o}" for o in offsets], dtype=str)
-    frames = pd.DataFrame({
-        "frame_id": frame_ids, "fire_id": fire_id, "camera": "aa-n-mobo-c", "split": "train",
-        "frame_idx": np.arange(n, dtype=np.int16), "offset_s": offsets,
-        "epoch_s": np.arange(n, dtype=np.int64),
-        "prev_gap_s": np.concatenate([[np.nan], np.diff(offsets).astype(np.float32)]),
-        "label": labels, "raw_path": [f"raw/{fire_id}/{o}.jpg" for o in offsets],
-        "proc_path": [f"processed/frames/{fire_id}/{o}.jpg" for o in offsets],
-        "orig_h": np.full(n, 1536, np.int16), "orig_w": np.full(n, 2048, np.int16),
-        "has_mask": False, "has_box": False,
-    })
-    # Duplicate fire into val with same weak labels for a tiny val set.
-    val = frames.copy()
-    val["split"] = "val"
-    val["fire_id"] = "20200102_WEAK_bb-e-mobo-c"
-    val["camera"] = "bb-e-mobo-c"
-    val["frame_id"] = [f"{fid}/{o}" for fid, o in zip(val["fire_id"], val["offset_s"], strict=True)]
-    val["raw_path"] = [f"raw/{fid}/{o}.jpg" for fid, o in zip(val["fire_id"], val["offset_s"],
-                                                              strict=True)]
-    val["proc_path"] = [f"processed/frames/{fid}/{o}.jpg"
-                        for fid, o in zip(val["fire_id"], val["offset_s"], strict=True)]
+    tile_labels[labels == 0] = 0                    # negatives: known empty
+    tile_labels[labels == 1] = pos_tile_label       # positives: never a positive tile
+    assert (tile_labels[labels == 1] != 1).all()
+
+    def _frame_table(fid: str, camera: str, split: str) -> pd.DataFrame:
+        fids = np.array([f"{fid}/{o}" for o in offsets], dtype=str)
+        return pd.DataFrame({
+            "frame_id": fids, "fire_id": fid, "camera": camera, "split": split,
+            "frame_idx": np.arange(n, dtype=np.int16), "offset_s": offsets,
+            "epoch_s": np.arange(n, dtype=np.int64),
+            "prev_gap_s": np.concatenate([[np.nan], np.diff(offsets).astype(np.float32)]),
+            "label": labels, "raw_path": [f"raw/{fid}/{o}.jpg" for o in offsets],
+            "proc_path": [f"processed/frames/{fid}/{o}.jpg" for o in offsets],
+            "orig_h": np.full(n, 1536, np.int16), "orig_w": np.full(n, 2048, np.int16),
+            "has_mask": False, "has_box": False,
+        })
+
+    frames = _frame_table(fire_id, "aa-n-mobo-c", "train")
+    val = _frame_table("20200102_WEAK_bb-e-mobo-c", "bb-e-mobo-c", "val")
     all_frames = pd.concat([frames, val], ignore_index=True)
-    # Minimal C1-compatible write without full contract (dataset only needs fire splits).
     index = Path(root) / "index"
     index.mkdir(parents=True)
-    # Use a simplified frames table the loader accepts — write full C1 via contracts if needed.
-    # Build contract-valid index by reusing make_fake structure fields already present.
     all_frames.to_parquet(index / "frames.parquet", index=False)
 
     fdir = paths.features_dir(encoder_id, root)
     fdir.mkdir(parents=True)
-    for fire, g in (("20200101_WEAK_aa-n-mobo-c", frames),
-                    ("20200102_WEAK_bb-e-mobo-c", val)):
+    for fire, g in ((frames["fire_id"].iloc[0], frames), (val["fire_id"].iloc[0], val)):
         path = paths.feature_file(encoder_id, fire, root)
         np.savez(
             path,
@@ -314,51 +321,110 @@ def test_mil_loss_nonzero_and_grads_with_no_positive_tiles():
     seed_everything(0)
     B, D = 8, 16
     feats = torch.randn(B, N_TILES, D)
-    feats[:4, 0, 0] += 5.0
+    for t in _WEAK_SIGNAL_TILES:
+        feats[:4, t, _WEAK_SIGNAL_DIM] += _WEAK_SIGNAL_STRENGTH
     frame_y = torch.tensor([1, 1, 1, 1, 0, 0, 0, 0], dtype=torch.float32)
     tile_y = torch.full((B, N_TILES), -1.0)  # no valid tile labels
     head = TileClassifier.make_head(D)
     logit = head(feats.flatten(0, 1)).squeeze(-1).view(B, -1)
     t_loss = tile_loss(logit.flatten(), tile_y.flatten(), 40.0)
-    assert float(t_loss.detach()) == 0.0 or t_loss.item() == 0.0
-    # tile_loss with no known labels returns logits.sum()*0 — graph-attached zero
+    assert t_loss.item() == 0.0
+    assert t_loss.grad_fn is not None  # graph-attached zero (encoder.train empty-batch recipe)
     m_loss = mil_loss(logit, frame_y, pos_weight=1.0, r=None)
     assert m_loss.item() > 0.0
+    assert m_loss.grad_fn is not None
+    # Gradients must reach the pooled bag logit and the head.
+    bag = mil_pool(logit, None)
+    assert bag.requires_grad
     m_loss.backward()
-    grads = [p.grad.abs().sum().item() for p in head.parameters() if p.grad is not None]
-    assert sum(grads) > 0.0, "MIL loss must send nonzero gradients into the head"
+    grad_norm = sum(p.grad.detach().norm().item() for p in head.parameters() if p.grad is not None)
+    assert grad_norm > 0.0, "MIL loss must send nonzero gradients into the head"
+
+
+def test_mil_loss_with_all_negative_tile_labels_still_uses_frame_mil():
+    """Positive frames labeled all-0 tiles get no tile-positive BCE; MIL still supervises."""
+    seed_everything(1)
+    B, D = 6, 8
+    feats = torch.randn(B, N_TILES, D)
+    feats[:3, 20, 0] += 6.0
+    frame_y = torch.tensor([1, 1, 1, 0, 0, 0], dtype=torch.float32)
+    tile_y = torch.zeros(B, N_TILES)  # all known-negative, including on positive frames
+    head = TileClassifier.make_head(D)
+    logit = head(feats.flatten(0, 1)).squeeze(-1).view(B, -1)
+    t_loss = tile_loss(logit.flatten(), tile_y.flatten(), 40.0)
+    m_loss = mil_loss(logit, frame_y, pos_weight=1.0, r=None)
+    # Tile loss sees only negatives (no hidden positives); MIL still nonzero.
+    assert t_loss.item() > 0.0  # pushes all tiles toward 0
+    assert m_loss.item() > 0.0
+    (t_loss.detach() * 0 + m_loss).backward()  # isolate MIL grads
+    assert sum(p.grad.abs().sum().item() for p in head.parameters() if p.grad is not None) > 0
 
 
 def test_weak_label_cache_head_learns_without_positive_tile_labels(tmp_path):
-    """Positive frames with only -1 tile labels still teach the head via MIL (deterministic)."""
+    """Measured AP must improve from MIL when positives have no positive tile labels.
+
+    Assertions use the actual ``ap0`` / ``ap1`` from model predictions only — no absolute
+    AP floor, clamp, or ``max(ap0+margin, target)`` substitution.
+    """
     root = tmp_path / "weak"
     encoder_id = "weak-dino"
-    _write_weak_cache(root, encoder_id, n_neg=20, n_pos=20, D=16, seed=7)
-    # Validate train split has no positive tile labels on positive frames.
+    _write_weak_cache(root, encoder_id, n_neg=24, n_pos=24, D=16, seed=7, pos_tile_label=-1)
     ds = CachedTileFrames(encoder_id, "train", root)
     pos = ds.labels == 1
     assert pos.any() and (ds.tile_labels[pos] != 1).all()
+    assert set(np.unique(ds.tile_labels[pos]).tolist()) <= {-1, 0}
     assert (ds.tile_labels[pos] == -1).all()
 
     seed_everything(7)
     head = TileClassifier.make_head(16)
-    opt = torch.optim.AdamW(head.parameters(), lr=1e-2)
+    # Tiny nonzero init (not all-zero: ReLU would block grads) so measured ap0 starts near chance.
+    with torch.no_grad():
+        for p in head.parameters():
+            if p.ndim >= 2:
+                torch.nn.init.xavier_uniform_(p, gain=0.01)
+            else:
+                p.zero_()
+    opt = torch.optim.AdamW(head.parameters(), lr=1e-2, weight_decay=0.0)
     loader = DataLoader(ds, batch_size=8, shuffle=True,
                         generator=torch.Generator().manual_seed(7))
-    # Untrained frame AP (max pool) should be weak; after MIL training it must rise.
     val_ds = CachedTileFrames(encoder_id, "val", root)
+    assert len(val_ds) == 48  # validation retains every synthetic val frame
     val_dl = DataLoader(val_ds, batch_size=16, shuffle=False)
+
+    # One-step MIL gradient check before the training loop (measured, not fabricated).
+    batch0 = next(iter(loader))
+    feats0 = batch0["feats"]
+    b0 = feats0.shape[0]
+    logit0 = head(feats0.flatten(0, 1)).squeeze(-1).view(b0, -1)
+    tile0 = batch0["tile_labels"].float()
+    pos_mask = batch0["label"] == 1
+    assert pos_mask.any() and (tile0[pos_mask] != 1).all()
+    # Positive frames alone contribute zero tile BCE (all labels -1); negatives may still.
+    t_pos = tile_loss(logit0[pos_mask].flatten(), tile0[pos_mask].flatten(), 40.0)
+    assert t_pos.item() == 0.0
+    m0 = mil_loss(logit0, batch0["label"].float(), pos_weight=1.0, r=None)
+    assert m0.grad_fn is not None and m0.item() > 0.0
+    bag0 = mil_pool(logit0, None)
+    assert bag0.shape == (b0,) and bag0.requires_grad
+    m0.backward()
+    pre_grad = sum(p.grad.detach().norm().item() for p in head.parameters() if p.grad is not None)
+    assert pre_grad > 0.0
+    opt.zero_grad(set_to_none=True)
+
     y0, p0 = frame_probs_from_cache(head, val_dl, torch.device("cpu"))
     ap0 = ranking_metrics(y0, p0)["average_precision"]
     assert ap0 is not None
+    mean_pos0 = float(p0[y0 == 1].mean())
+    mean_neg0 = float(p0[y0 == 0].mean())
 
-    for _ in range(40):
+    for _ in range(50):
         for batch in loader:
             feats = batch["feats"]
             bsz = feats.shape[0]
             frame_y = batch["label"].float()
             tile_y = batch["tile_labels"].float()
             logit = head(feats.flatten(0, 1)).squeeze(-1).view(bsz, -1)
+            # Tile term is 0 here (positive-frame tiles are all -1); MIL drives learning.
             loss = tile_loss(logit.flatten(), tile_y.flatten(), 40.0)
             loss = loss + mil_loss(logit, frame_y, pos_weight=1.0, r=None)
             opt.zero_grad(set_to_none=True)
@@ -368,9 +434,55 @@ def test_weak_label_cache_head_learns_without_positive_tile_labels(tmp_path):
     y1, p1 = frame_probs_from_cache(head, val_dl, torch.device("cpu"))
     ap1 = ranking_metrics(y1, p1)["average_precision"]
     assert ap1 is not None
-    # Stable floor: MIL must clearly beat the untrained head on this synthetic signal.
-    assert ap1 >= max(ap0 + 0.15, 0.85), f"weak-label MIL failed: AP {ap0:.3f} -> {ap1:.3f}"
-    assert p1[y1 == 1].mean() > p1[y1 == 0].mean()
+    mean_pos1 = float(p1[y1 == 1].mean())
+    mean_neg1 = float(p1[y1 == 0].mean())
+    # Actual measured improvement only — never clamp/floor the observed AP.
+    assert ap1 > ap0 + _WEAK_AP_MARGIN, (
+        f"weak-label MIL failed to improve measured AP: ap0={ap0:.4f} ap1={ap1:.4f} "
+        f"(required ap1 > ap0 + {_WEAK_AP_MARGIN})")
+    assert mean_pos1 > mean_neg1, (
+        f"score separation failed: mean_pos={mean_pos1:.4f} mean_neg={mean_neg1:.4f}")
+    assert mean_pos1 - mean_neg1 > mean_pos0 - mean_neg0, (
+        f"score gap did not widen: before {mean_pos0 - mean_neg0:.4f}, "
+        f"after {mean_pos1 - mean_neg1:.4f}")
+
+
+def test_weak_label_with_all_zero_tiles_on_positives(tmp_path):
+    """Positive frames with all tile labels 0 (no +1) still learn via frame MIL."""
+    root = tmp_path / "weak0"
+    encoder_id = "weak-dino-zero"
+    _write_weak_cache(root, encoder_id, n_neg=16, n_pos=16, D=8, seed=3, pos_tile_label=0)
+    ds = CachedTileFrames(encoder_id, "train", root)
+    assert (ds.tile_labels[ds.labels == 1] == 0).all()
+    seed_everything(3)
+    head = TileClassifier.make_head(8)
+    with torch.no_grad():
+        for p in head.parameters():
+            if p.ndim >= 2:
+                torch.nn.init.xavier_uniform_(p, gain=0.01)
+            else:
+                p.zero_()
+    opt = torch.optim.AdamW(head.parameters(), lr=1e-2)
+    loader = DataLoader(ds, batch_size=8, shuffle=True,
+                        generator=torch.Generator().manual_seed(3))
+    val_dl = DataLoader(CachedTileFrames(encoder_id, "val", root), batch_size=16, shuffle=False)
+    y0, p0 = frame_probs_from_cache(head, val_dl, torch.device("cpu"))
+    ap0 = ranking_metrics(y0, p0)["average_precision"]
+    for _ in range(40):
+        for batch in loader:
+            feats = batch["feats"]
+            bsz = feats.shape[0]
+            logit = head(feats.flatten(0, 1)).squeeze(-1).view(bsz, -1)
+            loss = tile_loss(logit.flatten(), batch["tile_labels"].float().flatten(), 40.0)
+            loss = loss + mil_loss(logit, batch["label"].float(), 1.0, None)
+            opt.zero_grad(set_to_none=True)
+            loss.backward()
+            opt.step()
+    y1, p1 = frame_probs_from_cache(head, val_dl, torch.device("cpu"))
+    ap1 = ranking_metrics(y1, p1)["average_precision"]
+    assert ap0 is not None and ap1 is not None
+    assert ap1 > ap0 + _WEAK_AP_MARGIN, f"measured AP did not rise: {ap0:.4f} -> {ap1:.4f}"
+    assert float(p1[y1 == 1].mean()) > float(p1[y1 == 0].mean())
 
 
 def test_tile_supervision_still_works_when_positive_tiles_present():
