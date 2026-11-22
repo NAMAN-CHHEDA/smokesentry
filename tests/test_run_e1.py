@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -15,6 +16,8 @@ from smokesentry import paths
 from smokesentry.paths import REPO_ROOT
 
 DATE = "20261122"
+E1_CACHE_IDS = ("mnv3l-e1", "dinov2s-frozen-e1", "dinov2s-ft4-e1")
+FORBIDDEN_SHARED_IDS = ("mnv3l-v2", "dinov2s-frozen-v1")
 
 
 @pytest.fixture(scope="module")
@@ -40,18 +43,28 @@ def test_e1_matrix_is_three_encoders_by_three_seeds(run_e1, e1_cfg):
     assert len(jobs) == 9
     labels = [j.label for j in jobs]
     assert labels == (
-        ["mnv3l-v2"] * 3 + ["dinov2s-frozen"] * 3 + ["dinov2s-ft4"] * 3)
+        ["mnv3l-e1"] * 3 + ["dinov2s-frozen-e1"] * 3 + ["dinov2s-ft4-e1"] * 3)
     assert [j.seed for j in jobs] == [0, 1, 2] * 3
     assert [j.encoder.config for j in jobs[0::3]] == ["mnv3l", "dinov2s_frozen", "dinov2s_ft"]
-    assert [j.encoder.encoder_id for j in jobs[0::3]] == [
-        "mnv3l-v2", "dinov2s-frozen", "dinov2s-ft4"]
+    assert [j.encoder.encoder_id for j in jobs[0::3]] == list(E1_CACHE_IDS)
+    assert len(set(E1_CACHE_IDS)) == 3
 
 
 def test_e1_order_is_deterministic(run_e1, e1_cfg):
     a = [(j.label, j.seed) for j in run_e1.e1_jobs(e1_cfg)]
     b = [(j.label, j.seed) for j in run_e1.e1_jobs(e1_cfg, [0, 1, 2])]
     assert a == b
-    assert a[0] == ("mnv3l-v2", 0) and a[-1] == ("dinov2s-ft4", 2)
+    assert a[0] == ("mnv3l-e1", 0) and a[-1] == ("dinov2s-ft4-e1", 2)
+
+
+def test_e1_uses_isolated_cache_ids_not_shared_ayush_caches(run_e1, e1_cfg):
+    """E1 must not extract into Ayush's shared A-5 / sweep caches (e.g. mnv3l-v2)."""
+    ids = [enc.encoder_id for enc in run_e1.e1_encoders(e1_cfg)]
+    assert ids == list(E1_CACHE_IDS)
+    for forbidden in FORBIDDEN_SHARED_IDS:
+        assert forbidden not in ids
+    # Labels match cache ids so dry-run output is unambiguous.
+    assert [enc.label for enc in run_e1.e1_encoders(e1_cfg)] == list(E1_CACHE_IDS)
 
 
 def test_run_ids_follow_encoder_name_seed_date(run_e1, e1_cfg):
@@ -85,10 +98,33 @@ def test_commands_use_real_modules_and_val_only(run_e1, e1_cfg, tmp_path):
     train, extract, evaluate = (s.line() for s in steps)
     assert "--config mnv3l" in train and "seed=0" in train and "supervision=mil" in train
     assert "--smoke-test" not in train and "pretrained=false" not in train
-    assert f"--run {run}" in extract and "--encoder-id mnv3l-v2" in extract
+    # Match Step.line(): list2cmdline quotes paths that contain spaces (Windows CI).
+    assert "--run " + subprocess.list2cmdline([str(run)]) in extract
+    assert "--encoder-id mnv3l-e1" in extract
+    assert "mnv3l-v2" not in extract
     assert "--baseline-splits val" in extract
     assert "--split val" in evaluate and "--tune-on-val" in evaluate
     assert "--split test" not in evaluate and "tune-on-test" not in evaluate
+
+
+def test_command_line_quotes_paths_with_spaces(run_e1, e1_cfg, tmp_path):
+    """Regression: repo paths like '.../NAMAN CHHEDA/...' must round-trip via list2cmdline."""
+    spaced = tmp_path / "NAMAN CHHEDA" / "SmokeSentry"
+    job = run_e1.Job(run_e1.e1_encoders(e1_cfg)[0], 0)
+    cfg = run_e1.job_config(job, e1_cfg, smoke=False)
+    run = spaced / "runs" / run_e1.make_run_id(cfg, DATE)
+    data = spaced / "data"
+    steps = run_e1.job_steps(job, e1_cfg, run, data, spaced / "runs", False)
+    extract = steps[1].line()
+    expected_run = "--run " + subprocess.list2cmdline([str(run)])
+    expected_data = "--data-root " + subprocess.list2cmdline([str(data)])
+    assert expected_run in extract
+    assert expected_data in extract
+    assert "--encoder-id mnv3l-e1" in extract
+    assert steps[1].line() == (
+        "python -m smokesentry.encoder.extract_features "
+        + subprocess.list2cmdline(list(steps[1].argv))
+    )
 
 
 def test_smoke_adds_pretrained_false(run_e1, e1_cfg, tmp_path):
@@ -113,6 +149,11 @@ def test_dry_run_lists_nine_jobs_without_writing(run_e1, fake_root, tmp_path, ca
     assert "encoder-mnv3l-s0-" + DATE in out
     assert "encoder-dinov2s-frozen-s1-" + DATE in out
     assert "encoder-dinov2s-ft4-s2-" + DATE in out
+    for eid in E1_CACHE_IDS:
+        assert f"encoder_id={eid}" in out
+        assert f"--encoder-id {eid}" in out
+    for forbidden in FORBIDDEN_SHARED_IDS:
+        assert forbidden not in out
     assert not runs.exists()
 
 
@@ -176,11 +217,13 @@ def test_finished_run_is_skipped(run_e1, e1_cfg, tmp_path, capsys):
     run_e1.main(["--data-root", str(data), "--runs-root", str(runs), "--date", DATE,
                  "--seeds", "0", "1", "--dry-run"])
     out = capsys.readouterr().out
-    # 3 encoders × seeds {0,1} = 6 jobs; only mnv3l-v2 seed 0 is finished.
+    # 3 encoders × seeds {0,1} = 6 jobs; only mnv3l-e1 seed 0 is finished.
     assert "e1: 6 jobs, 5 to run, 1 finished" in out
-    assert "mnv3l-v2 seed 0" in out and "finished, skipped" in out
+    assert "mnv3l-e1 seed 0" in out and "finished, skipped" in out
+    assert "mnv3l-v2" not in out
     assert out.count("python -m smokesentry.encoder.train") == 5
     assert f"encoder-mnv3l-s1-{DATE}" in out
+    assert "--encoder-id mnv3l-e1" in out
 
 
 def test_incomplete_artifacts_are_not_skipped(run_e1, e1_cfg, tmp_path):
@@ -210,8 +253,21 @@ def test_empty_directory_is_not_finished(run_e1, e1_cfg, tmp_path):
 
 def test_identity_ignores_unrelated_encoder_folders(run_e1, e1_cfg, tmp_path):
     data, runs = tmp_path / "data", tmp_path / "runs"
-    job = run_e1.Job(run_e1.e1_encoders(e1_cfg)[2], 0)  # dinov2s-ft4
-    other = run_e1.Job(run_e1.e1_encoders(e1_cfg)[0], 0)  # mnv3l
+    job = run_e1.Job(run_e1.e1_encoders(e1_cfg)[2], 0)  # dinov2s-ft4-e1
+    other = run_e1.Job(run_e1.e1_encoders(e1_cfg)[0], 0)  # mnv3l-e1
     _write_finished(run_e1, e1_cfg, runs, data, other, DATE)
     cfg = run_e1.job_config(job, e1_cfg, False)
     assert run_e1.find_run(runs, cfg, False) is None
+
+
+def test_finished_detection_uses_e1_cache_identity(run_e1, e1_cfg, tmp_path):
+    """A finished E1 job is tied to its isolated encoder_id, not a shared cache name."""
+    data, runs = tmp_path / "data", tmp_path / "runs"
+    job = run_e1.Job(run_e1.e1_encoders(e1_cfg)[0], 0)
+    run = _write_finished(run_e1, e1_cfg, runs, data, job, DATE)
+    assert job.encoder.encoder_id == "mnv3l-e1"
+    assert run_e1.is_finished(run, "mnv3l-e1", data, False)
+    # Shared Ayush cache id must not satisfy E1 finished detection for this job.
+    assert not run_e1.is_finished(run, "mnv3l-v2", data, False)
+    assert paths.feature_meta_path("mnv3l-e1", data).is_file()
+    assert not paths.feature_meta_path("mnv3l-v2", data).is_file()

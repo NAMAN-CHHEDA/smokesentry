@@ -6,6 +6,8 @@ python scripts/run_e1.py --smoke-test --dry-run          # fake-data sized plan
 
 Prints (or runs) the exact commands for the three E1 encoders × seeds 0/1/2 from
 configs/sweep.yaml ``e1``. Order is deterministic: encoder order in the yaml, then seed.
+E1 ``encoder_id`` values are isolated (``*-e1``) so extraction cannot overwrite Ayush's
+shared ``mnv3l-v2`` / cache-head caches.
 
 Per job, in order (val only — nothing here ever scores or tunes on test):
 
