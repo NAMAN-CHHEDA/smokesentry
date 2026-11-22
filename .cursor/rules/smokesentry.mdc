@@ -40,6 +40,16 @@ The full design is docs/SYSTEM_DESIGN.html. Read the sections named in your task
     state, Who is doing what and Next steps. A merge is an entry too: put its merge commit
     sha in the Change log in the next commit (a commit cannot contain its own sha). Put
     CONTEXT.md changes in the PR branch; never push them straight to main.
+13. CONTEXT.md is shared, so keep it conflict-free. (a) Edit only your own lines: your own
+    row in "Who is doing what", your own Next steps items, and new Change log rows. Do not
+    rewrite, reorder or reformat anyone else's lines. The one exception: whoever merges a PR
+    records that merge, and may update the rows it changes. (b) Add a new Change log row
+    directly under the table header (newest first), as one line per commit. (c) Never edit the
+    "Last updated" line; it points at the top Change log row. (d) Before you push or ask for a
+    review, `git fetch` and merge origin/main into your branch, resolve CONTEXT.md by keeping
+    both sides, and rerun ruff and pytest. A PR that conflicts with main is not ready for
+    review; the author fixes it, not the reviewer. (e) Keep PRs small and merge them within a
+    day, so the file never drifts far from main.
 
 ## Code style
 - Python 3.11, type hints on public functions, short docstrings that state tensor shapes.
