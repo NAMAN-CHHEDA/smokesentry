@@ -1,0 +1,22 @@
+# Grid for scripts/run_e2.py (sprint plan N-2; design doc section 9, experiments E2 to E4).
+# Every run is a temporal head on a fixed, cached encoder (features/<encoder_id>/).
+
+# E2: every kind below at every window, plus "none" (T = 1, current frame only).
+kinds: [lstm, gru, cfc]
+windows: [2, 4, 8]
+seeds: [0, 1, 2]            # temporal-head seeds; the encoder cache is fixed
+
+# E2 to E4 all feed the head the features plus their frame-to-frame differences when T >= 2.
+# (The base config's "auto" already resolves to this; it is passed explicitly so the command
+# list shows it.) T = 1 has no previous frame, so it keeps the default.
+temporal_input_windowed: both
+
+# E3 time-awareness ablations, run at the best window. run_tag goes into the run id, so an
+# ablation never overwrites its reference run; the reference is the E2 run with the same kind.
+e3:
+  - {kind: cfc, tag: nots, override: cfc_timespans=false}    # CfC without dt as integration time
+  - {kind: lstm, tag: nodt, override: use_dt_feature=false}  # LSTM without dt as an input feature
+
+# E4 aggregator ablation at the best configuration. run_tag = the aggregator; the transformer
+# run is the E2 reference.
+e4_aggregators: [mean, max]

@@ -22,6 +22,13 @@ select_metric: ap           # val average precision picks best.pt (f1 = F1 at va
 val_threshold: 0.5
 labels:
   min_pos_offset_s: 180     # positives earlier than this are left out of the training loss
+# Collapse fallbacks (N-6). All off = the PR #2 recipe. Any non-default value, and a different
+# labels.min_pos_offset_s, needs run_tag=... on the command line (see scripts/run_fallbacks.md).
+balance_pre_post: false     # (a) sample pre- and post-ignition frames 50/50 within each fire
+rank_weight: 0.0            # (b) > 0 adds a pairwise ranking loss on image logits, this weight
+image_pool: head            # (d) head | topk: image logit = mean of the top-k tile logits
+topk: 3                     #     k for image_pool=topk
+# (c) is labels.min_pos_offset_s above, e.g. labels.min_pos_offset_s=300
 pos_weight_img: 1.0         # was 5; splits are ~50% positive, so 5 pushed toward always-positive
 pos_weight_tile: 40
 tile_loss_weight: 1.0
