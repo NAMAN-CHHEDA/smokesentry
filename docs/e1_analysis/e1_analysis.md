@@ -131,14 +131,16 @@ F1 can look similar to always-positive F1 under ranking collapse (see `docs/m2_m
 
 Source: Ayush verified `runs/latency/*.json` when present. Forward-only timings; not end-to-end camera I/O.
 
-| file | device | kind | name | architecture | mean_ms | throughput_fps | temporal_config | production |
-|---|---|---|---|---|---|---|---|---|
-| latency_ayush-ws-cpu_20261124.json | cpu | encoder | mnv3l_encoder | MobileNetV3-Large | 143.83158350246958 | 6.952575892226272 | None | True |
-| latency_ayush-ws-cpu_20261124_1.json | cpu | encoder | dinov2s_encoder | DINOv2 ViT-S/14 | 872.206147502875 | 1.1465179451704148 | None | True |
-| latency_ayush-ws-cpu_20261124_2.json | cpu | pipeline | full_pipeline | encoder=dinov2s+temporal=none+T=8+aggregator=transformer | 880.8458699972834 | 1.1352723944804146 | none | True |
-| latency_ayush-ws-cuda_20261124.json | cuda | encoder | mnv3l_encoder | MobileNetV3-Large | 9.630582261085511 | 103.83588166218364 | None | True |
-| latency_ayush-ws-cuda_20261124_1.json | cuda | encoder | dinov2s_encoder | DINOv2 ViT-S/14 | 50.62651704788208 | 19.752494509037813 | None | True |
-| latency_ayush-ws-cuda_20261124_2.json | cuda | pipeline | full_pipeline | encoder=dinov2s+temporal=none+T=8+aggregator=transformer | 51.41511972427368 | 19.44953168178442 | none | True |
+`temporal_config` is the head that was timed (read from `provenance.temporal_run`). `temporal_config_in_json` is what the file says: files written before PR #26 label every pipeline `none`, so a mismatch is that label bug, not a different model.
+
+| file | device | kind | name | architecture | mean_ms | throughput_fps | temporal_config | temporal_config_in_json | production |
+|---|---|---|---|---|---|---|---|---|---|
+| latency_ayush-ws-cpu_20261124.json | cpu | encoder | mnv3l_encoder | MobileNetV3-Large | 143.83158350246958 | 6.952575892226272 | None | None | True |
+| latency_ayush-ws-cpu_20261124_1.json | cpu | encoder | dinov2s_encoder | DINOv2 ViT-S/14 | 872.206147502875 | 1.1465179451704148 | None | None | True |
+| latency_ayush-ws-cpu_20261124_2.json | cpu | pipeline | full_pipeline | encoder=dinov2s+temporal=none+T=8+aggregator=transformer | 880.8458699972834 | 1.1352723944804146 | gru | none | True |
+| latency_ayush-ws-cuda_20261124.json | cuda | encoder | mnv3l_encoder | MobileNetV3-Large | 9.630582261085511 | 103.83588166218364 | None | None | True |
+| latency_ayush-ws-cuda_20261124_1.json | cuda | encoder | dinov2s_encoder | DINOv2 ViT-S/14 | 50.62651704788208 | 19.752494509037813 | None | None | True |
+| latency_ayush-ws-cuda_20261124_2.json | cuda | pipeline | full_pipeline | encoder=dinov2s+temporal=none+T=8+aggregator=transformer | 51.41511972427368 | 19.44953168178442 | gru | none | True |
 
 
 ## Evidence-based conclusion

@@ -556,6 +556,14 @@ def aggregate_by_mode(
     return cells
 
 
+def temporal_kind_from_run(run: str | None) -> str | None:
+    """'runs\\temporal-gru-<enc>-T8-s0-<date>' -> 'gru'; None if it is not a temporal run id."""
+    if not run:
+        return None
+    m = re.search(r"temporal-(none|lstm|gru|cfc)-", str(run))
+    return m.group(1) if m else None
+
+
 def load_latency_benchmarks(latency_dir: str | Path) -> list[dict[str, Any]]:
     """Flatten runs/latency/*.json benchmark entries (read-only)."""
     root = Path(latency_dir)
@@ -568,6 +576,9 @@ def load_latency_benchmarks(latency_dir: str | Path) -> list[dict[str, Any]]:
         for bench in raw.get("benchmarks") or []:
             if not isinstance(bench, Mapping):
                 continue
+            declared = _dig(bench, "provenance", "temporal_config")
+            run = _dig(bench, "provenance", "temporal_run")
+            kind = temporal_kind_from_run(run)
             out.append({
                 "file": path.name,
                 "device": bench.get("device") or machine.get("label"),
@@ -579,7 +590,11 @@ def load_latency_benchmarks(latency_dir: str | Path) -> list[dict[str, Any]]:
                 "throughput_fps": bench.get("throughput_fps"),
                 "production": _dig(bench, "provenance", "production"),
                 "smoke_test": _dig(bench, "provenance", "smoke_test"),
-                "temporal_config": _dig(bench, "provenance", "temporal_config"),
+                # the head that was timed is the one in temporal_run; files written before
+                # PR #26 label every pipeline with the config default ("none")
+                "temporal_config": kind or declared,
+                "temporal_config_in_json": declared,
+                "temporal_run": run,
                 "commit": raw.get("commit"),
             })
     return out
@@ -792,10 +807,14 @@ def build_report_markdown(
             "Source: Ayush verified `runs/latency/*.json` when present. "
             "Forward-only timings; not end-to-end camera I/O.",
             "",
+            "`temporal_config` is the head that was timed (read from `provenance.temporal_run`). "
+            "`temporal_config_in_json` is what the file says: files written before PR #26 "
+            "label every pipeline `none`, so a mismatch is that label bug, not a different model.",
+            "",
         ])
         lat_cols = [
             "file", "device", "kind", "name", "architecture", "mean_ms",
-            "throughput_fps", "temporal_config", "production",
+            "throughput_fps", "temporal_config", "temporal_config_in_json", "production",
         ]
         lines.append(markdown_table(
             [{c: r.get(c) for c in lat_cols} for r in latency], lat_cols,

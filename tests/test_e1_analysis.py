@@ -389,3 +389,22 @@ def test_proxy_encoder_id_mapping():
     assert e1.proxy_encoder_id("encoder-mnv3l-s0-20261116") == "mnv3l-v2"
     assert e1.proxy_encoder_id("encoder-dinov2s-frozen-s0-20261117") == "dinov2s-frozen-v1"
     assert e1.proxy_encoder_id("encoder-mnv3l-s0-20261026") is None
+
+
+def test_latency_pipeline_label_comes_from_the_timed_run(tmp_path: Path):
+    """Files written before PR #26 say temporal_config 'none' for a GRU pipeline."""
+    from smokesentry.encoder.e1_analysis import load_latency_benchmarks, temporal_kind_from_run
+
+    assert temporal_kind_from_run("runs\\temporal-gru-dinov2s-frozen-v1-T8-s0-20261123") == "gru"
+    assert temporal_kind_from_run(None) is None and temporal_kind_from_run("encoder-x") is None
+    d = tmp_path / "latency"
+    d.mkdir()
+    (d / "a.json").write_text(json.dumps({"benchmarks": [{
+        "kind": "pipeline", "name": "full_pipeline", "device": "cuda", "mean_ms": 1.0,
+        "provenance": {"temporal_config": "none", "production": True,
+                       "temporal_run": "runs\\temporal-gru-x-T8-s0-20261123"},
+    }, {"kind": "encoder", "name": "enc", "device": "cuda", "mean_ms": 2.0, "provenance": {}}]}),
+        encoding="utf-8")
+    rows = load_latency_benchmarks(d)
+    assert (rows[0]["temporal_config"], rows[0]["temporal_config_in_json"]) == ("gru", "none")
+    assert rows[1]["temporal_config"] is None

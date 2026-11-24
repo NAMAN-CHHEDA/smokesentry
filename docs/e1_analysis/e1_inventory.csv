@@ -1,5 +1,0 @@
-run_id,split,encoder_name,encoder_id,seed,tuned_on,git_commit,metrics_path,config_name,config_seed,config_supervision,config_pretrained,config_git_commit,config_run_id,checkpoint
-encoder-dinov2s-frozen-s0-20261117,val,dinov2s-frozen,dinov2s-frozen-v1,0,val,caa4a3d,runs/encoder-dinov2s-frozen-s0-20261117/metrics_val.json,dinov2s-frozen,0,mil,True,caa4a3d,encoder-dinov2s-frozen-s0-20261117,best.pt
-encoder-mnv3l-s0-20261116,val,mnv3l,mnv3l-v2,0,val,caa4a3d,runs/encoder-mnv3l-s0-20261116/metrics_val.json,mnv3l,0,mil,True,839838f,encoder-mnv3l-s0-20261116,best.pt
-encoder-dinov2s-frozen-s0-20261117,test,dinov2s-frozen,dinov2s-frozen-v1,0,val,cccaccd,runs/encoder-dinov2s-frozen-s0-20261117/metrics_test.json,dinov2s-frozen,0,mil,True,caa4a3d,encoder-dinov2s-frozen-s0-20261117,best.pt
-encoder-mnv3l-s0-20261116,test,mnv3l,mnv3l-v2,0,val,cccaccd,runs/encoder-mnv3l-s0-20261116/metrics_test.json,mnv3l,0,mil,True,839838f,encoder-mnv3l-s0-20261116,best.pt
