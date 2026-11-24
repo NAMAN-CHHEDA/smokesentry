@@ -2,9 +2,18 @@
 
 Discovers C8 files under a runs root, groups by encoder identity and seed, keeps
 val and test separate, and aggregates mean/std only when n >= 2. Never invents
-metrics; missing fields stay null. Formal E1 expects caches ``*-e1`` (see
-``configs/sweep.yaml``); proxy mode accepts an explicit run inventory when the
-9-job matrix was not run.
+metrics; missing fields stay null.
+
+Modes (``--mode``):
+- ``discover`` — load every encoder ``metrics_*.json`` under ``--runs-root``.
+- ``formal`` — same discovery, scored against the 3×3 ``*-e1`` matrix.
+- ``proxy`` — **only** the approved one-seed cut-line comparison
+  ``mnv3l-v2`` ↔ ``encoder-mnv3l-s0-20261116`` and
+  ``dinov2s-frozen-v1`` ↔ ``encoder-dinov2s-frozen-s0-20261117``. This is
+  explicitly **not** a formal E1 matrix (CONTEXT Next steps 12).
+
+Never reads ``tables_val.csv`` (stale MobileNet v1/v2 mix). Latency JSON is
+loaded separately and never mixed into AP/ROC aggregates.
 """
 
 from __future__ import annotations
@@ -16,7 +25,7 @@ import statistics
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from omegaconf import OmegaConf
 
@@ -26,6 +35,9 @@ RUN_ID_RE = re.compile(
     r"^encoder-(?P<name>.+)-s(?P<seed>\d+)-(?P<date>\d{8})$"
 )
 TEMPORAL_RE = re.compile(r"^temporal-")
+
+AnalysisMode = Literal["discover", "formal", "proxy"]
+ANALYSIS_MODES: tuple[str, ...] = ("discover", "formal", "proxy")
 
 # C8 fields copied when present (nested paths use dotted keys in summaries).
 SCALAR_FIELDS: tuple[str, ...] = (
@@ -71,6 +83,45 @@ FORMAL_E1_ENCODERS: tuple[dict[str, str], ...] = (
     },
 )
 FORMAL_E1_SEEDS: tuple[int, ...] = (0, 1, 2)
+
+# Approved one-seed proxy when formal E1 was cut (CONTEXT Next steps 12).
+# encoder_id is the C4 cache name; run_id is the metrics folder on Drive.
+PROXY_ENCODER_RUNS: tuple[dict[str, str], ...] = (
+    {
+        "encoder_id": "mnv3l-v2",
+        "run_id": "encoder-mnv3l-s0-20261116",
+        "config_name": "mnv3l",
+        "label": "mnv3l-v2",
+    },
+    {
+        "encoder_id": "dinov2s-frozen-v1",
+        "run_id": "encoder-dinov2s-frozen-s0-20261117",
+        "config_name": "dinov2s-frozen",
+        "label": "dinov2s-frozen-v1",
+    },
+)
+PROXY_RUN_IDS: frozenset[str] = frozenset(r["run_id"] for r in PROXY_ENCODER_RUNS)
+PROXY_RUN_TO_ENCODER_ID: dict[str, str] = {
+    r["run_id"]: r["encoder_id"] for r in PROXY_ENCODER_RUNS
+}
+STALE_TABLE_NAMES: frozenset[str] = frozenset(
+    {"tables_val.csv", "tables_test.csv", "tables_val.md", "tables_test.md"}
+)
+RANKING_METRICS: tuple[str, ...] = (
+    "diagnostics.roc_auc",
+    "diagnostics.average_precision",
+)
+# F1 / alarm only when the JSON field is present and labeled by source run.
+PROXY_AUX_METRICS: tuple[str, ...] = (
+    "f1",
+    "threshold",
+    "diagnostics.f1_at_fixed",
+    "diagnostics.always_positive_f1",
+    "alarm.theta",
+    "alarm.k",
+    "alarm.fa_per_camera_hour",
+    "alarm.pttd_min",
+)
 
 
 @dataclass(frozen=True)
@@ -226,6 +277,70 @@ def reject_duplicate_runs(records: Sequence[MetricRecord]) -> None:
         seen.add(key)
 
 
+def reject_stale_tables_path(path: str | Path | None) -> None:
+    """Refuse ``tables_val.csv`` / ``tables_test.*`` as a metrics source (v1/v2 mix)."""
+    if path is None:
+        return
+    name = Path(path).name.lower()
+    if name in STALE_TABLE_NAMES or name.startswith("tables_val") or name.startswith(
+        "tables_test"
+    ):
+        raise ValueError(
+            f"refusing stale aggregate table {path!s}: MobileNet rows in "
+            "tables_val.csv mix mnv3l-v1 and mnv3l-v2 (CONTEXT Known issues). "
+            "Copy values only from runs/*/metrics_*.json."
+        )
+
+
+def proxy_encoder_id(run_id: str) -> str | None:
+    """Map an approved proxy run_id to its C4 encoder_id, else None."""
+    return PROXY_RUN_TO_ENCODER_ID.get(run_id)
+
+
+def filter_proxy_records(records: Sequence[MetricRecord]) -> list[MetricRecord]:
+    """Keep only the approved one-seed proxy encoder runs; drop everything else."""
+    return [r for r in records if r.run_id in PROXY_RUN_IDS and r.kind == "encoder"]
+
+
+def require_proxy_artifacts(
+    records: Sequence[MetricRecord],
+    *,
+    splits: Sequence[str] = ("val", "test"),
+) -> list[str]:
+    """Return human-readable missing (encoder_id, split) cells; empty if complete."""
+    present = {(r.run_id, r.split) for r in records}
+    missing: list[str] = []
+    for spec in PROXY_ENCODER_RUNS:
+        for split in splits:
+            key = (spec["run_id"], split)
+            if key not in present:
+                missing.append(
+                    f"{spec['encoder_id']} / {spec['run_id']} / metrics_{split}.json"
+                )
+    return missing
+
+
+def proxy_status(records: Sequence[MetricRecord]) -> dict[str, Any]:
+    """Describe the explicit one-seed proxy comparison (never a formal 3×3)."""
+    missing = require_proxy_artifacts(records)
+    return {
+        "mode": "proxy",
+        "is_formal_e1": False,
+        "label": "one-seed proxy (mnv3l-v2 vs dinov2s-frozen-v1)",
+        "approved_runs": [dict(r) for r in PROXY_ENCODER_RUNS],
+        "found_run_ids": sorted({r.run_id for r in records}),
+        "missing_artifacts": missing,
+        "complete_for_proxy": len(missing) == 0,
+        "n_seeds_per_encoder": 1,
+        "mean_std_allowed": False,
+        "dinov2s_ft4_evaluated": False,
+        "dinov2s_ft4_note": (
+            "No formal E1 / dinov2s-ft4 metrics artifact is included; "
+            "do not claim DINOv2 fine-tuned was evaluated."
+        ),
+    }
+
+
 def formal_e1_matrix_status(
     records: Sequence[MetricRecord],
     *,
@@ -355,6 +470,7 @@ def inventory_encoder_runs(
     runs_root: Path,
 ) -> list[dict[str, Any]]:
     """Build a provenance inventory for encoder metrics rows."""
+    del runs_root  # reserved for future relative-path normalization
     rows: list[dict[str, Any]] = []
     for rec in records:
         if rec.kind != "encoder":
@@ -364,6 +480,7 @@ def inventory_encoder_runs(
             "run_id": rec.run_id,
             "split": rec.split,
             "encoder_name": rec.encoder_name,
+            "encoder_id": proxy_encoder_id(rec.run_id),
             "seed": rec.seed,
             "tuned_on": rec.tuned_on,
             "git_commit": rec.git_commit,
@@ -371,12 +488,72 @@ def inventory_encoder_runs(
             "config_name": cfg.get("name"),
             "config_seed": cfg.get("seed"),
             "config_supervision": cfg.get("supervision"),
+            "config_pretrained": cfg.get("pretrained"),
             "config_git_commit": cfg.get("git_commit"),
             "config_run_id": cfg.get("run_id"),
+            "checkpoint": "best.pt" if (Path(rec.path).parent / "best.pt").is_file() else None,
             "values": rec.values,
             "extras": rec.extras,
         })
     return rows
+
+
+def _record_group_label(rec: MetricRecord, *, mode: str) -> str:
+    """Group key for aggregates: proxy uses C4 encoder_id; else config name."""
+    if mode == "proxy":
+        enc_id = proxy_encoder_id(rec.run_id)
+        if enc_id is None:
+            raise ValueError(f"proxy mode got non-approved run_id={rec.run_id!r}")
+        return enc_id
+    return rec.encoder_name or rec.run_id
+
+
+def aggregate_by_mode(
+    records: Sequence[MetricRecord],
+    *,
+    mode: str,
+    metrics: Sequence[str] | None = None,
+) -> list[AggregateCell]:
+    """Aggregate with mode-specific group labels (proxy -> mnv3l-v2 / dinov2s-frozen-v1)."""
+    metric_names = list(metrics) if metrics is not None else (
+        list(SCALAR_FIELDS)
+        + [f"diagnostics.{k}" for k in DIAG_FIELDS]
+        + [f"alarm.{k}" for k in ALARM_FIELDS]
+    )
+    buckets: dict[tuple[str, str, str], list[tuple[str, float]]] = {}
+    for rec in records:
+        group = _record_group_label(rec, mode=mode)
+        for metric in metric_names:
+            value = rec.values.get(metric)
+            if value is None:
+                continue
+            key = (group, rec.split, metric)
+            buckets.setdefault(key, []).append((rec.run_id, float(value)))
+
+    cells: list[AggregateCell] = []
+    for (group, split, metric) in sorted(buckets):
+        pairs = sorted(buckets[(group, split, metric)], key=lambda p: p[0])
+        nums = [v for _, v in pairs]
+        n = len(nums)
+        # Proxy mode is n=1 by design: never emit sample std / seed generalization.
+        if mode == "proxy":
+            std = None
+        else:
+            std = statistics.stdev(nums) if n >= 2 else None
+        cells.append(
+            AggregateCell(
+                encoder=group,
+                split=split,
+                metric=metric,
+                n=n,
+                mean=statistics.fmean(nums),
+                std=std,
+                minimum=min(nums),
+                maximum=max(nums),
+                source_runs=tuple(r for r, _ in pairs),
+            )
+        )
+    return cells
 
 
 def load_latency_benchmarks(latency_dir: str | Path) -> list[dict[str, Any]]:
@@ -447,32 +624,101 @@ def write_csv(path: Path, rows: Sequence[Mapping[str, Any]]) -> None:
         writer.writerows(flat_rows)
 
 
+def _split_metric_rows(
+    aggregates: Sequence[Mapping[str, Any]],
+    *,
+    split: str,
+    metrics: Sequence[str],
+) -> list[dict[str, Any]]:
+    want = set(metrics)
+    rows = [
+        {
+            **r,
+            "source_runs": ";".join(r.get("source_runs") or []),
+            "value": r.get("mean"),
+        }
+        for r in aggregates
+        if r.get("split") == split and r.get("metric") in want
+    ]
+    return sorted(rows, key=lambda r: (str(r.get("encoder")), str(r.get("metric"))))
+
+
 def build_report_markdown(
     *,
+    mode: str,
     matrix: Mapping[str, Any],
+    proxy: Mapping[str, Any] | None,
     inventory: Sequence[Mapping[str, Any]],
     aggregates: Sequence[Mapping[str, Any]],
     latency: Sequence[Mapping[str, Any]],
     notes: Sequence[str],
 ) -> str:
     """Human-readable report; numbers come only from aggregates/inventory."""
+    if mode == "proxy":
+        title = "# One-seed E1 proxy analysis (M-6) — not a formal 3×3 E1 matrix"
+        regen = (
+            "Regenerated by `python -m smokesentry.encoder.e1_analysis --mode proxy` "
+            "(or `scripts/analyze_e1.py --mode proxy`)."
+        )
+    else:
+        title = "# E1 / encoder comparison analysis (M-6)"
+        regen = (
+            "Regenerated by `python -m smokesentry.encoder.e1_analysis` "
+            "(or `scripts/analyze_e1.py`)."
+        )
     lines = [
-        "# E1 / encoder comparison analysis (M-6)",
+        title,
         "",
-        "Regenerated by `python -m smokesentry.encoder.e1_analysis` (or `scripts/analyze_e1.py`).",
-        "Values are copied from `metrics_*.json` / latency JSON only.",
+        regen,
+        "Values are copied from `runs/*/metrics_*.json` only. "
+        "**Never** from `tables_val.csv` (stale MobileNet v1/v2 mix).",
+        "Latency JSON is listed separately and is **not** mixed into AP/ROC.",
         "",
-        "## Formal E1 matrix status",
+        f"**Analysis mode:** `{mode}`",
+        "",
+    ]
+    if mode == "proxy" and proxy is not None:
+        lines.extend([
+            "## Proxy comparison scope",
+            "",
+            "- This is **one-seed proxy evidence** for the cut-line comparison "
+            "`mnv3l-v2` vs `dinov2s-frozen-v1` (CONTEXT Next steps 12).",
+            "- It is **not** a formal E1 matrix (3 encoders × seeds 0–2 on `*-e1` caches).",
+            "- **n=1** per encoder: do **not** compute mean/std, significance, or "
+            "seed generalization.",
+            f"- Proxy artifacts complete: **{proxy.get('complete_for_proxy')}**",
+            f"- DINOv2 fine-tuned (`dinov2s-ft4`) evaluated: "
+            f"**{proxy.get('dinov2s_ft4_evaluated')}** "
+            f"({proxy.get('dinov2s_ft4_note')})",
+            "",
+            "Approved runs:",
+            "",
+        ])
+        for spec in proxy.get("approved_runs") or []:
+            lines.append(
+                f"- `{spec['encoder_id']}` ← `{spec['run_id']}` "
+                f"(config `{spec['config_name']}`)"
+            )
+        if proxy.get("missing_artifacts"):
+            lines.append("")
+            lines.append("Missing proxy artifacts:")
+            lines.append("")
+            for item in proxy["missing_artifacts"]:
+                lines.append(f"- `{item}`")
+        lines.append("")
+
+    lines.extend([
+        "## Formal E1 matrix status (reference only)",
         "",
         f"- Expected jobs: **{matrix.get('expected_n')}** "
         f"(3 encoders × seeds {list(FORMAL_E1_SEEDS)})",
-        f"- Found on disk: **{matrix.get('found_n')}**",
+        f"- Found on disk matching config-name+seed: **{matrix.get('found_n')}**",
         f"- Missing: **{matrix.get('missing_n')}**",
         f"- Complete: **{matrix.get('complete')}**",
         "",
-    ]
+    ])
     if matrix.get("missing"):
-        lines.append("Missing cells:")
+        lines.append("Missing formal cells:")
         lines.append("")
         for cell in matrix["missing"]:
             lines.append(
@@ -480,58 +726,101 @@ def build_report_markdown(
                 f"seed {cell['seed']} (cache `{cell['encoder_id']}`)"
             )
         lines.append("")
+
     lines.extend(["## Notes", ""])
     for note in notes:
         lines.append(f"- {note}")
+
     lines.extend(["", "## Encoder inventory (source files)", ""])
     inv_cols = [
-        "run_id", "split", "encoder_name", "seed", "tuned_on", "git_commit",
-        "config_supervision",
+        "encoder_id", "run_id", "split", "encoder_name", "seed", "tuned_on",
+        "git_commit", "config_supervision", "checkpoint", "metrics_path",
     ]
     inv_rows = [{c: r.get(c) for c in inv_cols} for r in inventory]
     lines.append(markdown_table(inv_rows, inv_cols))
-    lines.extend(["", "## Aggregates (full-precision mean; std only if n≥2)", ""])
-    # Prefer ranking + F1 + alarm FA for the presentation table.
-    prefer = {
-        "diagnostics.average_precision",
-        "diagnostics.roc_auc",
-        "f1",
-        "threshold",
-        "alarm.fa_per_camera_hour",
-        "alarm.pttd_min",
-    }
-    show = [r for r in aggregates if r["metric"] in prefer]
-    agg_cols = [
-        "encoder", "split", "metric", "n", "mean_std_display", "source_runs",
+
+    ranking_cols = [
+        "encoder", "metric", "n", "value", "mean_std_display", "source_runs",
     ]
-    lines.append(markdown_table(
-        [{**r, "source_runs": ";".join(r.get("source_runs") or [])} for r in show],
-        agg_cols,
-    ))
+    for split, heading in (("val", "Validation ranking (tuned on val)"),
+                           ("test", "Test ranking (held out; val-tuned threshold)")):
+        lines.extend(["", f"## {heading}", ""])
+        if split == "test":
+            lines.append(
+                "Thresholds / alarm (θ, k) were **not** tuned on test; "
+                "each `metrics_test.json` records `tuned_on: val`."
+            )
+            lines.append("")
+        show = _split_metric_rows(aggregates, split=split, metrics=RANKING_METRICS)
+        lines.append(markdown_table(show, ranking_cols))
+
+    lines.extend([
+        "",
+        "## F1 and alarm (same metrics JSON; interpret with care)",
+        "",
+        "F1 can look similar to always-positive F1 under ranking collapse "
+        "(see `docs/m2_mobilenet_collapse.md`). Prefer ROC-AUC / AP above.",
+        "",
+    ])
+    for split in ("val", "test"):
+        lines.append(f"### {split}")
+        lines.append("")
+        show = _split_metric_rows(aggregates, split=split, metrics=PROXY_AUX_METRICS)
+        lines.append(markdown_table(show, ranking_cols))
+
+    if mode != "proxy":
+        lines.extend([
+            "",
+            "## Aggregates (full-precision mean; std only if n≥2)",
+            "",
+        ])
+        prefer = set(RANKING_METRICS) | set(PROXY_AUX_METRICS)
+        show = [r for r in aggregates if r["metric"] in prefer]
+        agg_cols = [
+            "encoder", "split", "metric", "n", "mean_std_display", "source_runs",
+        ]
+        lines.append(markdown_table(
+            [{**r, "source_runs": ";".join(r.get("source_runs") or [])} for r in show],
+            agg_cols,
+        ))
+
     if latency:
-        lines.extend(["", "## Latency benchmarks (separate files; not C8)", ""])
+        lines.extend([
+            "",
+            "## Latency benchmarks (separate files; not used in AP/ROC)",
+            "",
+            "Source: Ayush verified `runs/latency/*.json` when present. "
+            "Forward-only timings; not end-to-end camera I/O.",
+            "",
+        ])
         lat_cols = [
             "file", "device", "kind", "name", "architecture", "mean_ms",
             "throughput_fps", "temporal_config", "production",
         ]
-        lines.append(markdown_table([{c: r.get(c) for c in lat_cols} for r in latency], lat_cols))
+        lines.append(markdown_table(
+            [{c: r.get(c) for c in lat_cols} for r in latency], lat_cols,
+        ))
 
     lines.extend([
         "",
-        "## Cautious conclusions (evidence-bound)",
+        "## Evidence-based conclusion",
         "",
-        "- Prefer **validation AP / ROC-AUC** over F1 when ranking collapse is possible "
-        "(see M-2). On the available seed-0 val files, `dinov2s-frozen` AP/ROC exceed "
-        "`mnv3l`; F1 alone would understate that gap.",
-        "- **Test** rows reuse val-tuned thresholds (`tuned_on: val` in the JSON); they "
-        "were not used to select thresholds here.",
-        "- With **n=1** per encoder, seed consistency is **unavailable** — do not claim "
-        "statistical significance or a finished 3×3 E1 winner.",
-        "- `dinov2s-ft4` and seeds 1–2 are **missing**; formal E1 is **partial**.",
-        "- C8 `latency_ms_per_frame` is null; use the separate `runs/latency/*.json` "
-        "benchmarks for timing (forward-only; not end-to-end camera I/O).",
-        "- Temporal-head improvements are **out of scope** of the encoder aggregates "
-        "above; quote temporal runs from their own `metrics_*.json` / sweep tables.",
+        "- **MobileNet ranking collapse:** on validation, `mnv3l-v2` "
+        "(`encoder-mnv3l-s0-20261116`) has near-chance ranking "
+        "(AP ≈ 0.543, ROC-AUC ≈ 0.557 from its `metrics_val.json`), matching "
+        "`docs/m2_mobilenet_collapse.md`.",
+        "- **DINOv2 frozen contrast:** `dinov2s-frozen-v1` "
+        "(`encoder-dinov2s-frozen-s0-20261117`) has substantially stronger "
+        "validation ranking (AP ≈ 0.876, ROC-AUC ≈ 0.839 from its `metrics_val.json`).",
+        "- **Why F1 alone is misleading for MobileNet:** tuned F1 stays near "
+        "always-positive F1 while AP/ROC stay near chance; F1 does not expose "
+        "the ranking failure.",
+        "- **Limitation:** the formal three-encoder × three-seed E1 comparison "
+        "(`*-e1` caches, including `dinov2s-ft4`) was **not completed**. This "
+        "document is **one-seed proxy evidence only** — no mean/std, no "
+        "significance, no seed generalization.",
+        "- **Test** numbers reuse val-tuned thresholds; they were not used to "
+        "select operating points.",
         "",
     ])
     return "\n".join(lines)
@@ -541,45 +830,68 @@ def run_analysis(
     runs_root: str | Path,
     out_dir: str | Path,
     *,
+    mode: str = "proxy",
     latency_dir: str | Path | None = None,
     include_temporal: bool = False,
+    tables_path: str | Path | None = None,
 ) -> dict[str, Any]:
     """Discover, aggregate, and write report artifacts under ``out_dir``."""
+    if mode not in ANALYSIS_MODES:
+        raise ValueError(f"unknown mode {mode!r}; expected one of {ANALYSIS_MODES}")
+    reject_stale_tables_path(tables_path)
     runs_root = Path(runs_root)
     out_dir = Path(out_dir)
     kinds: tuple[str, ...] = ("encoder", "temporal") if include_temporal else ("encoder",)
     records = discover_metrics(runs_root, kinds=kinds)
     reject_duplicate_runs(records)
     encoder_records = [r for r in records if r.kind == "encoder"]
-    matrix = formal_e1_matrix_status(encoder_records)
+    proxy_meta: dict[str, Any] | None = None
+    if mode == "proxy":
+        encoder_records = filter_proxy_records(encoder_records)
+        proxy_meta = proxy_status(encoder_records)
+        missing = proxy_meta["missing_artifacts"]
+        if missing:
+            raise FileNotFoundError(
+                "proxy mode missing required metrics JSON: " + "; ".join(missing)
+            )
+    # Formal matrix is always scored against *all* discovered encoder runs on disk
+    # so the incomplete 3×3 status stays visible even in proxy mode.
+    all_encoder = [r for r in records if r.kind == "encoder"]
+    matrix = formal_e1_matrix_status(all_encoder)
     inventory = inventory_encoder_runs(encoder_records, runs_root)
-    aggregates = cells_to_rows(aggregate(encoder_records))
+    aggregates = cells_to_rows(aggregate_by_mode(encoder_records, mode=mode))
     latency = load_latency_benchmarks(
         latency_dir if latency_dir is not None else runs_root / "latency"
     )
 
     notes = [
+        f"Analysis mode=`{mode}`.",
         "Formal E1 uses isolated caches mnv3l-e1 / dinov2s-frozen-e1 / dinov2s-ft4-e1 "
         "(configs/sweep.yaml); run_id is still encoder-{name}-s{seed}-{date}.",
-        "Val and test are never mixed in aggregates.",
-        "std is sample standard deviation (n-1) and is omitted when n < 2.",
+        "Val and test are never mixed in aggregates or presentation tables.",
+        "std is sample standard deviation (n-1) and is omitted when n < 2; "
+        "proxy mode never reports std (n=1 by design).",
+        "Do not use runs/tables_val.csv for MobileNet numbers (mixes v1 and v2).",
     ]
+    if mode == "proxy":
+        notes.extend([
+            "PROXY MODE: comparing only mnv3l-v2 "
+            "(encoder-mnv3l-s0-20261116) vs dinov2s-frozen-v1 "
+            "(encoder-dinov2s-frozen-s0-20261117). This is not formal E1.",
+            "dinov2s-ft4 was not evaluated (no formal E1 fine-tuned artifact).",
+            "Do not calculate mean/std/significance from n=1.",
+        ])
     if not matrix["complete"]:
         notes.append(
             "Formal 3×3 E1 matrix is incomplete on this runs root; "
             "do not claim a full multi-seed E1 result."
         )
-    # Detect proxy seed-0 comparison commonly used when E1 was cut.
-    names = {r.encoder_name for r in encoder_records if r.encoder_name}
-    seeds = {r.seed for r in encoder_records if r.seed is not None}
-    if names <= {"mnv3l", "dinov2s-frozen", "dinov2s-ft4"} and seeds == {0}:
-        notes.append(
-            "Only seed 0 encoder metrics were found for the present encoder names; "
-            "treat conclusions as a seed-0 proxy comparison, not formal E1."
-        )
 
     payload = {
+        "mode": mode,
+        "is_formal_e1": mode == "formal" and bool(matrix.get("complete")),
         "formal_e1_matrix": matrix,
+        "proxy": proxy_meta,
         "inventory": inventory,
         "aggregates": aggregates,
         "latency": latency,
@@ -594,12 +906,29 @@ def run_analysis(
     ])
     (out_dir / "e1_analysis.md").write_text(
         build_report_markdown(
+            mode=mode,
             matrix=matrix,
+            proxy=proxy_meta,
             inventory=inventory,
             aggregates=aggregates,
             latency=latency,
             notes=notes,
         ),
+        encoding="utf-8",
+    )
+    notes_path = out_dir / "REPORT_NOTES.md"
+    notes_path.write_text(
+        "\n".join([
+            "# M-6 report notes (one-seed proxy)",
+            "",
+            "Use `e1_analysis.md` for the report tables. Quote ROC-AUC and AP "
+            "from the Validation / Test ranking sections; cite the `source_runs` "
+            "column. Do not paste MobileNet rows from `tables_val.csv`.",
+            "",
+            "Thresholds were tuned on validation only. Test is held out.",
+            "Latency stays in its own section and must not be averaged into AP.",
+            "",
+        ]),
         encoding="utf-8",
     )
     return payload
@@ -618,6 +947,19 @@ def main(argv: list[str] | None = None) -> None:
     )
     ap.add_argument("--latency-dir", type=Path, default=None)
     ap.add_argument(
+        "--mode",
+        choices=ANALYSIS_MODES,
+        default="proxy",
+        help="proxy=approved one-seed mnv3l-v2 vs dinov2s-frozen-v1 (default); "
+             "discover/formal=broader inventory (formal still incomplete if *-e1 missing)",
+    )
+    ap.add_argument(
+        "--tables-path",
+        type=Path,
+        default=None,
+        help="optional; refused if it points at tables_val.csv / tables_test.*",
+    )
+    ap.add_argument(
         "--include-temporal",
         action="store_true",
         help="also load temporal-* metrics (kept out of encoder aggregates)",
@@ -626,15 +968,20 @@ def main(argv: list[str] | None = None) -> None:
     payload = run_analysis(
         args.runs_root,
         args.out_dir,
+        mode=args.mode,
         latency_dir=args.latency_dir,
         include_temporal=args.include_temporal,
+        tables_path=args.tables_path,
     )
     print(json.dumps({
         "out_dir": str(args.out_dir),
+        "mode": payload["mode"],
+        "is_formal_e1": payload["is_formal_e1"],
         "formal_e1_complete": payload["formal_e1_matrix"]["complete"],
         "encoder_metrics_n": len(payload["records"]),
         "aggregate_rows": len(payload["aggregates"]),
         "missing_n": payload["formal_e1_matrix"]["missing_n"],
+        "proxy_complete": (payload.get("proxy") or {}).get("complete_for_proxy"),
     }, indent=2))
 
 

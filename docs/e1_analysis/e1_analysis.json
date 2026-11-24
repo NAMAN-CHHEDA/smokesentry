@@ -1,4 +1,6 @@
 {
+  "mode": "proxy",
+  "is_formal_e1": false,
   "formal_e1_matrix": {
     "expected_n": 9,
     "found_n": 2,
@@ -64,11 +66,41 @@
       }
     ]
   },
+  "proxy": {
+    "mode": "proxy",
+    "is_formal_e1": false,
+    "label": "one-seed proxy (mnv3l-v2 vs dinov2s-frozen-v1)",
+    "approved_runs": [
+      {
+        "encoder_id": "mnv3l-v2",
+        "run_id": "encoder-mnv3l-s0-20261116",
+        "config_name": "mnv3l",
+        "label": "mnv3l-v2"
+      },
+      {
+        "encoder_id": "dinov2s-frozen-v1",
+        "run_id": "encoder-dinov2s-frozen-s0-20261117",
+        "config_name": "dinov2s-frozen",
+        "label": "dinov2s-frozen-v1"
+      }
+    ],
+    "found_run_ids": [
+      "encoder-dinov2s-frozen-s0-20261117",
+      "encoder-mnv3l-s0-20261116"
+    ],
+    "missing_artifacts": [],
+    "complete_for_proxy": true,
+    "n_seeds_per_encoder": 1,
+    "mean_std_allowed": false,
+    "dinov2s_ft4_evaluated": false,
+    "dinov2s_ft4_note": "No formal E1 / dinov2s-ft4 metrics artifact is included; do not claim DINOv2 fine-tuned was evaluated."
+  },
   "inventory": [
     {
       "run_id": "encoder-dinov2s-frozen-s0-20261117",
       "split": "val",
       "encoder_name": "dinov2s-frozen",
+      "encoder_id": "dinov2s-frozen-v1",
       "seed": 0,
       "tuned_on": "val",
       "git_commit": "caa4a3d",
@@ -76,8 +108,10 @@
       "config_name": "dinov2s-frozen",
       "config_seed": 0,
       "config_supervision": "mil",
+      "config_pretrained": true,
       "config_git_commit": "caa4a3d",
       "config_run_id": "encoder-dinov2s-frozen-s0-20261117",
+      "checkpoint": "best.pt",
       "values": {
         "f1": 0.7649052841475574,
         "precision": 0.7863878638786388,
@@ -120,6 +154,7 @@
       "run_id": "encoder-mnv3l-s0-20261116",
       "split": "val",
       "encoder_name": "mnv3l",
+      "encoder_id": "mnv3l-v2",
       "seed": 0,
       "tuned_on": "val",
       "git_commit": "caa4a3d",
@@ -127,8 +162,10 @@
       "config_name": "mnv3l",
       "config_seed": 0,
       "config_supervision": "mil",
+      "config_pretrained": true,
       "config_git_commit": "839838f",
       "config_run_id": "encoder-mnv3l-s0-20261116",
+      "checkpoint": "best.pt",
       "values": {
         "f1": 0.6704684317718942,
         "precision": 0.515556483608269,
@@ -171,6 +208,7 @@
       "run_id": "encoder-dinov2s-frozen-s0-20261117",
       "split": "test",
       "encoder_name": "dinov2s-frozen",
+      "encoder_id": "dinov2s-frozen-v1",
       "seed": 0,
       "tuned_on": "val",
       "git_commit": "cccaccd",
@@ -178,8 +216,10 @@
       "config_name": "dinov2s-frozen",
       "config_seed": 0,
       "config_supervision": "mil",
+      "config_pretrained": true,
       "config_git_commit": "caa4a3d",
       "config_run_id": "encoder-dinov2s-frozen-s0-20261117",
+      "checkpoint": "best.pt",
       "values": {
         "f1": 0.6696210946155551,
         "precision": 0.6778824585015703,
@@ -222,6 +262,7 @@
       "run_id": "encoder-mnv3l-s0-20261116",
       "split": "test",
       "encoder_name": "mnv3l",
+      "encoder_id": "mnv3l-v2",
       "seed": 0,
       "tuned_on": "val",
       "git_commit": "cccaccd",
@@ -229,8 +270,10 @@
       "config_name": "mnv3l",
       "config_seed": 0,
       "config_supervision": "mil",
+      "config_pretrained": true,
       "config_git_commit": "839838f",
       "config_run_id": "encoder-mnv3l-s0-20261116",
+      "checkpoint": "best.pt",
       "values": {
         "f1": 0.6717329757115184,
         "precision": 0.5091484074994352,
@@ -272,7 +315,7 @@
   ],
   "aggregates": [
     {
-      "encoder": "dinov2s-frozen",
+      "encoder": "dinov2s-frozen-v1",
       "split": "test",
       "metric": "accuracy",
       "n": 1,
@@ -286,7 +329,7 @@
       ]
     },
     {
-      "encoder": "dinov2s-frozen",
+      "encoder": "dinov2s-frozen-v1",
       "split": "test",
       "metric": "alarm.detect_rate_2min",
       "n": 1,
@@ -300,7 +343,7 @@
       ]
     },
     {
-      "encoder": "dinov2s-frozen",
+      "encoder": "dinov2s-frozen-v1",
       "split": "test",
       "metric": "alarm.detect_rate_5min",
       "n": 1,
@@ -314,7 +357,7 @@
       ]
     },
     {
-      "encoder": "dinov2s-frozen",
+      "encoder": "dinov2s-frozen-v1",
       "split": "test",
       "metric": "alarm.fa_events",
       "n": 1,
@@ -328,7 +371,7 @@
       ]
     },
     {
-      "encoder": "dinov2s-frozen",
+      "encoder": "dinov2s-frozen-v1",
       "split": "test",
       "metric": "alarm.fa_per_camera_hour",
       "n": 1,
@@ -342,7 +385,7 @@
       ]
     },
     {
-      "encoder": "dinov2s-frozen",
+      "encoder": "dinov2s-frozen-v1",
       "split": "test",
       "metric": "alarm.fires_detected",
       "n": 1,
@@ -356,7 +399,7 @@
       ]
     },
     {
-      "encoder": "dinov2s-frozen",
+      "encoder": "dinov2s-frozen-v1",
       "split": "test",
       "metric": "alarm.k",
       "n": 1,
@@ -370,7 +413,7 @@
       ]
     },
     {
-      "encoder": "dinov2s-frozen",
+      "encoder": "dinov2s-frozen-v1",
       "split": "test",
       "metric": "alarm.pttd_min",
       "n": 1,
@@ -384,7 +427,7 @@
       ]
     },
     {
-      "encoder": "dinov2s-frozen",
+      "encoder": "dinov2s-frozen-v1",
       "split": "test",
       "metric": "alarm.theta",
       "n": 1,
@@ -398,7 +441,7 @@
       ]
     },
     {
-      "encoder": "dinov2s-frozen",
+      "encoder": "dinov2s-frozen-v1",
       "split": "test",
       "metric": "alarm.ttd_mean_min",
       "n": 1,
@@ -412,7 +455,7 @@
       ]
     },
     {
-      "encoder": "dinov2s-frozen",
+      "encoder": "dinov2s-frozen-v1",
       "split": "test",
       "metric": "diagnostics.always_positive_f1",
       "n": 1,
@@ -426,7 +469,7 @@
       ]
     },
     {
-      "encoder": "dinov2s-frozen",
+      "encoder": "dinov2s-frozen-v1",
       "split": "test",
       "metric": "diagnostics.average_precision",
       "n": 1,
@@ -440,7 +483,7 @@
       ]
     },
     {
-      "encoder": "dinov2s-frozen",
+      "encoder": "dinov2s-frozen-v1",
       "split": "test",
       "metric": "diagnostics.f1_at_fixed",
       "n": 1,
@@ -454,7 +497,7 @@
       ]
     },
     {
-      "encoder": "dinov2s-frozen",
+      "encoder": "dinov2s-frozen-v1",
       "split": "test",
       "metric": "diagnostics.roc_auc",
       "n": 1,
@@ -468,7 +511,7 @@
       ]
     },
     {
-      "encoder": "dinov2s-frozen",
+      "encoder": "dinov2s-frozen-v1",
       "split": "test",
       "metric": "f1",
       "n": 1,
@@ -482,7 +525,7 @@
       ]
     },
     {
-      "encoder": "dinov2s-frozen",
+      "encoder": "dinov2s-frozen-v1",
       "split": "test",
       "metric": "n_fires",
       "n": 1,
@@ -496,7 +539,7 @@
       ]
     },
     {
-      "encoder": "dinov2s-frozen",
+      "encoder": "dinov2s-frozen-v1",
       "split": "test",
       "metric": "n_fires_missed",
       "n": 1,
@@ -510,7 +553,7 @@
       ]
     },
     {
-      "encoder": "dinov2s-frozen",
+      "encoder": "dinov2s-frozen-v1",
       "split": "test",
       "metric": "n_frames",
       "n": 1,
@@ -524,7 +567,7 @@
       ]
     },
     {
-      "encoder": "dinov2s-frozen",
+      "encoder": "dinov2s-frozen-v1",
       "split": "test",
       "metric": "precision",
       "n": 1,
@@ -538,7 +581,7 @@
       ]
     },
     {
-      "encoder": "dinov2s-frozen",
+      "encoder": "dinov2s-frozen-v1",
       "split": "test",
       "metric": "recall",
       "n": 1,
@@ -552,7 +595,7 @@
       ]
     },
     {
-      "encoder": "dinov2s-frozen",
+      "encoder": "dinov2s-frozen-v1",
       "split": "test",
       "metric": "threshold",
       "n": 1,
@@ -566,7 +609,7 @@
       ]
     },
     {
-      "encoder": "dinov2s-frozen",
+      "encoder": "dinov2s-frozen-v1",
       "split": "test",
       "metric": "ttd_smokeynet_min",
       "n": 1,
@@ -580,7 +623,7 @@
       ]
     },
     {
-      "encoder": "dinov2s-frozen",
+      "encoder": "dinov2s-frozen-v1",
       "split": "val",
       "metric": "accuracy",
       "n": 1,
@@ -594,7 +637,7 @@
       ]
     },
     {
-      "encoder": "dinov2s-frozen",
+      "encoder": "dinov2s-frozen-v1",
       "split": "val",
       "metric": "alarm.detect_rate_2min",
       "n": 1,
@@ -608,7 +651,7 @@
       ]
     },
     {
-      "encoder": "dinov2s-frozen",
+      "encoder": "dinov2s-frozen-v1",
       "split": "val",
       "metric": "alarm.detect_rate_5min",
       "n": 1,
@@ -622,7 +665,7 @@
       ]
     },
     {
-      "encoder": "dinov2s-frozen",
+      "encoder": "dinov2s-frozen-v1",
       "split": "val",
       "metric": "alarm.fa_events",
       "n": 1,
@@ -636,7 +679,7 @@
       ]
     },
     {
-      "encoder": "dinov2s-frozen",
+      "encoder": "dinov2s-frozen-v1",
       "split": "val",
       "metric": "alarm.fa_per_camera_hour",
       "n": 1,
@@ -650,7 +693,7 @@
       ]
     },
     {
-      "encoder": "dinov2s-frozen",
+      "encoder": "dinov2s-frozen-v1",
       "split": "val",
       "metric": "alarm.fires_detected",
       "n": 1,
@@ -664,7 +707,7 @@
       ]
     },
     {
-      "encoder": "dinov2s-frozen",
+      "encoder": "dinov2s-frozen-v1",
       "split": "val",
       "metric": "alarm.k",
       "n": 1,
@@ -678,7 +721,7 @@
       ]
     },
     {
-      "encoder": "dinov2s-frozen",
+      "encoder": "dinov2s-frozen-v1",
       "split": "val",
       "metric": "alarm.pttd_min",
       "n": 1,
@@ -692,7 +735,7 @@
       ]
     },
     {
-      "encoder": "dinov2s-frozen",
+      "encoder": "dinov2s-frozen-v1",
       "split": "val",
       "metric": "alarm.theta",
       "n": 1,
@@ -706,7 +749,7 @@
       ]
     },
     {
-      "encoder": "dinov2s-frozen",
+      "encoder": "dinov2s-frozen-v1",
       "split": "val",
       "metric": "alarm.ttd_mean_min",
       "n": 1,
@@ -720,7 +763,7 @@
       ]
     },
     {
-      "encoder": "dinov2s-frozen",
+      "encoder": "dinov2s-frozen-v1",
       "split": "val",
       "metric": "diagnostics.always_positive_f1",
       "n": 1,
@@ -734,7 +777,7 @@
       ]
     },
     {
-      "encoder": "dinov2s-frozen",
+      "encoder": "dinov2s-frozen-v1",
       "split": "val",
       "metric": "diagnostics.average_precision",
       "n": 1,
@@ -748,7 +791,7 @@
       ]
     },
     {
-      "encoder": "dinov2s-frozen",
+      "encoder": "dinov2s-frozen-v1",
       "split": "val",
       "metric": "diagnostics.f1_at_fixed",
       "n": 1,
@@ -762,7 +805,7 @@
       ]
     },
     {
-      "encoder": "dinov2s-frozen",
+      "encoder": "dinov2s-frozen-v1",
       "split": "val",
       "metric": "diagnostics.roc_auc",
       "n": 1,
@@ -776,7 +819,7 @@
       ]
     },
     {
-      "encoder": "dinov2s-frozen",
+      "encoder": "dinov2s-frozen-v1",
       "split": "val",
       "metric": "f1",
       "n": 1,
@@ -790,7 +833,7 @@
       ]
     },
     {
-      "encoder": "dinov2s-frozen",
+      "encoder": "dinov2s-frozen-v1",
       "split": "val",
       "metric": "n_fires",
       "n": 1,
@@ -804,7 +847,7 @@
       ]
     },
     {
-      "encoder": "dinov2s-frozen",
+      "encoder": "dinov2s-frozen-v1",
       "split": "val",
       "metric": "n_fires_missed",
       "n": 1,
@@ -818,7 +861,7 @@
       ]
     },
     {
-      "encoder": "dinov2s-frozen",
+      "encoder": "dinov2s-frozen-v1",
       "split": "val",
       "metric": "n_frames",
       "n": 1,
@@ -832,7 +875,7 @@
       ]
     },
     {
-      "encoder": "dinov2s-frozen",
+      "encoder": "dinov2s-frozen-v1",
       "split": "val",
       "metric": "precision",
       "n": 1,
@@ -846,7 +889,7 @@
       ]
     },
     {
-      "encoder": "dinov2s-frozen",
+      "encoder": "dinov2s-frozen-v1",
       "split": "val",
       "metric": "recall",
       "n": 1,
@@ -860,7 +903,7 @@
       ]
     },
     {
-      "encoder": "dinov2s-frozen",
+      "encoder": "dinov2s-frozen-v1",
       "split": "val",
       "metric": "threshold",
       "n": 1,
@@ -874,7 +917,7 @@
       ]
     },
     {
-      "encoder": "dinov2s-frozen",
+      "encoder": "dinov2s-frozen-v1",
       "split": "val",
       "metric": "ttd_smokeynet_min",
       "n": 1,
@@ -888,7 +931,7 @@
       ]
     },
     {
-      "encoder": "mnv3l",
+      "encoder": "mnv3l-v2",
       "split": "test",
       "metric": "accuracy",
       "n": 1,
@@ -902,7 +945,7 @@
       ]
     },
     {
-      "encoder": "mnv3l",
+      "encoder": "mnv3l-v2",
       "split": "test",
       "metric": "alarm.detect_rate_2min",
       "n": 1,
@@ -916,7 +959,7 @@
       ]
     },
     {
-      "encoder": "mnv3l",
+      "encoder": "mnv3l-v2",
       "split": "test",
       "metric": "alarm.detect_rate_5min",
       "n": 1,
@@ -930,7 +973,7 @@
       ]
     },
     {
-      "encoder": "mnv3l",
+      "encoder": "mnv3l-v2",
       "split": "test",
       "metric": "alarm.fa_events",
       "n": 1,
@@ -944,7 +987,7 @@
       ]
     },
     {
-      "encoder": "mnv3l",
+      "encoder": "mnv3l-v2",
       "split": "test",
       "metric": "alarm.fa_per_camera_hour",
       "n": 1,
@@ -958,7 +1001,7 @@
       ]
     },
     {
-      "encoder": "mnv3l",
+      "encoder": "mnv3l-v2",
       "split": "test",
       "metric": "alarm.fires_detected",
       "n": 1,
@@ -972,7 +1015,7 @@
       ]
     },
     {
-      "encoder": "mnv3l",
+      "encoder": "mnv3l-v2",
       "split": "test",
       "metric": "alarm.k",
       "n": 1,
@@ -986,7 +1029,7 @@
       ]
     },
     {
-      "encoder": "mnv3l",
+      "encoder": "mnv3l-v2",
       "split": "test",
       "metric": "alarm.pttd_min",
       "n": 1,
@@ -1000,7 +1043,7 @@
       ]
     },
     {
-      "encoder": "mnv3l",
+      "encoder": "mnv3l-v2",
       "split": "test",
       "metric": "alarm.theta",
       "n": 1,
@@ -1014,7 +1057,7 @@
       ]
     },
     {
-      "encoder": "mnv3l",
+      "encoder": "mnv3l-v2",
       "split": "test",
       "metric": "alarm.ttd_mean_min",
       "n": 1,
@@ -1028,7 +1071,7 @@
       ]
     },
     {
-      "encoder": "mnv3l",
+      "encoder": "mnv3l-v2",
       "split": "test",
       "metric": "diagnostics.always_positive_f1",
       "n": 1,
@@ -1042,7 +1085,7 @@
       ]
     },
     {
-      "encoder": "mnv3l",
+      "encoder": "mnv3l-v2",
       "split": "test",
       "metric": "diagnostics.average_precision",
       "n": 1,
@@ -1056,7 +1099,7 @@
       ]
     },
     {
-      "encoder": "mnv3l",
+      "encoder": "mnv3l-v2",
       "split": "test",
       "metric": "diagnostics.f1_at_fixed",
       "n": 1,
@@ -1070,7 +1113,7 @@
       ]
     },
     {
-      "encoder": "mnv3l",
+      "encoder": "mnv3l-v2",
       "split": "test",
       "metric": "diagnostics.roc_auc",
       "n": 1,
@@ -1084,7 +1127,7 @@
       ]
     },
     {
-      "encoder": "mnv3l",
+      "encoder": "mnv3l-v2",
       "split": "test",
       "metric": "f1",
       "n": 1,
@@ -1098,7 +1141,7 @@
       ]
     },
     {
-      "encoder": "mnv3l",
+      "encoder": "mnv3l-v2",
       "split": "test",
       "metric": "n_fires",
       "n": 1,
@@ -1112,7 +1155,7 @@
       ]
     },
     {
-      "encoder": "mnv3l",
+      "encoder": "mnv3l-v2",
       "split": "test",
       "metric": "n_fires_missed",
       "n": 1,
@@ -1126,7 +1169,7 @@
       ]
     },
     {
-      "encoder": "mnv3l",
+      "encoder": "mnv3l-v2",
       "split": "test",
       "metric": "n_frames",
       "n": 1,
@@ -1140,7 +1183,7 @@
       ]
     },
     {
-      "encoder": "mnv3l",
+      "encoder": "mnv3l-v2",
       "split": "test",
       "metric": "precision",
       "n": 1,
@@ -1154,7 +1197,7 @@
       ]
     },
     {
-      "encoder": "mnv3l",
+      "encoder": "mnv3l-v2",
       "split": "test",
       "metric": "recall",
       "n": 1,
@@ -1168,7 +1211,7 @@
       ]
     },
     {
-      "encoder": "mnv3l",
+      "encoder": "mnv3l-v2",
       "split": "test",
       "metric": "threshold",
       "n": 1,
@@ -1182,7 +1225,7 @@
       ]
     },
     {
-      "encoder": "mnv3l",
+      "encoder": "mnv3l-v2",
       "split": "test",
       "metric": "ttd_smokeynet_min",
       "n": 1,
@@ -1196,7 +1239,7 @@
       ]
     },
     {
-      "encoder": "mnv3l",
+      "encoder": "mnv3l-v2",
       "split": "val",
       "metric": "accuracy",
       "n": 1,
@@ -1210,7 +1253,7 @@
       ]
     },
     {
-      "encoder": "mnv3l",
+      "encoder": "mnv3l-v2",
       "split": "val",
       "metric": "alarm.detect_rate_2min",
       "n": 1,
@@ -1224,7 +1267,7 @@
       ]
     },
     {
-      "encoder": "mnv3l",
+      "encoder": "mnv3l-v2",
       "split": "val",
       "metric": "alarm.detect_rate_5min",
       "n": 1,
@@ -1238,7 +1281,7 @@
       ]
     },
     {
-      "encoder": "mnv3l",
+      "encoder": "mnv3l-v2",
       "split": "val",
       "metric": "alarm.fa_events",
       "n": 1,
@@ -1252,7 +1295,7 @@
       ]
     },
     {
-      "encoder": "mnv3l",
+      "encoder": "mnv3l-v2",
       "split": "val",
       "metric": "alarm.fa_per_camera_hour",
       "n": 1,
@@ -1266,7 +1309,7 @@
       ]
     },
     {
-      "encoder": "mnv3l",
+      "encoder": "mnv3l-v2",
       "split": "val",
       "metric": "alarm.fires_detected",
       "n": 1,
@@ -1280,7 +1323,7 @@
       ]
     },
     {
-      "encoder": "mnv3l",
+      "encoder": "mnv3l-v2",
       "split": "val",
       "metric": "alarm.k",
       "n": 1,
@@ -1294,7 +1337,7 @@
       ]
     },
     {
-      "encoder": "mnv3l",
+      "encoder": "mnv3l-v2",
       "split": "val",
       "metric": "alarm.pttd_min",
       "n": 1,
@@ -1308,7 +1351,7 @@
       ]
     },
     {
-      "encoder": "mnv3l",
+      "encoder": "mnv3l-v2",
       "split": "val",
       "metric": "alarm.theta",
       "n": 1,
@@ -1322,7 +1365,7 @@
       ]
     },
     {
-      "encoder": "mnv3l",
+      "encoder": "mnv3l-v2",
       "split": "val",
       "metric": "alarm.ttd_mean_min",
       "n": 1,
@@ -1336,7 +1379,7 @@
       ]
     },
     {
-      "encoder": "mnv3l",
+      "encoder": "mnv3l-v2",
       "split": "val",
       "metric": "diagnostics.always_positive_f1",
       "n": 1,
@@ -1350,7 +1393,7 @@
       ]
     },
     {
-      "encoder": "mnv3l",
+      "encoder": "mnv3l-v2",
       "split": "val",
       "metric": "diagnostics.average_precision",
       "n": 1,
@@ -1364,7 +1407,7 @@
       ]
     },
     {
-      "encoder": "mnv3l",
+      "encoder": "mnv3l-v2",
       "split": "val",
       "metric": "diagnostics.f1_at_fixed",
       "n": 1,
@@ -1378,7 +1421,7 @@
       ]
     },
     {
-      "encoder": "mnv3l",
+      "encoder": "mnv3l-v2",
       "split": "val",
       "metric": "diagnostics.roc_auc",
       "n": 1,
@@ -1392,7 +1435,7 @@
       ]
     },
     {
-      "encoder": "mnv3l",
+      "encoder": "mnv3l-v2",
       "split": "val",
       "metric": "f1",
       "n": 1,
@@ -1406,7 +1449,7 @@
       ]
     },
     {
-      "encoder": "mnv3l",
+      "encoder": "mnv3l-v2",
       "split": "val",
       "metric": "n_fires",
       "n": 1,
@@ -1420,7 +1463,7 @@
       ]
     },
     {
-      "encoder": "mnv3l",
+      "encoder": "mnv3l-v2",
       "split": "val",
       "metric": "n_fires_missed",
       "n": 1,
@@ -1434,7 +1477,7 @@
       ]
     },
     {
-      "encoder": "mnv3l",
+      "encoder": "mnv3l-v2",
       "split": "val",
       "metric": "n_frames",
       "n": 1,
@@ -1448,7 +1491,7 @@
       ]
     },
     {
-      "encoder": "mnv3l",
+      "encoder": "mnv3l-v2",
       "split": "val",
       "metric": "precision",
       "n": 1,
@@ -1462,7 +1505,7 @@
       ]
     },
     {
-      "encoder": "mnv3l",
+      "encoder": "mnv3l-v2",
       "split": "val",
       "metric": "recall",
       "n": 1,
@@ -1476,7 +1519,7 @@
       ]
     },
     {
-      "encoder": "mnv3l",
+      "encoder": "mnv3l-v2",
       "split": "val",
       "metric": "threshold",
       "n": 1,
@@ -1490,7 +1533,7 @@
       ]
     },
     {
-      "encoder": "mnv3l",
+      "encoder": "mnv3l-v2",
       "split": "val",
       "metric": "ttd_smokeynet_min",
       "n": 1,
@@ -1591,11 +1634,15 @@
     }
   ],
   "notes": [
+    "Analysis mode=`proxy`.",
     "Formal E1 uses isolated caches mnv3l-e1 / dinov2s-frozen-e1 / dinov2s-ft4-e1 (configs/sweep.yaml); run_id is still encoder-{name}-s{seed}-{date}.",
-    "Val and test are never mixed in aggregates.",
-    "std is sample standard deviation (n-1) and is omitted when n < 2.",
-    "Formal 3\u00d73 E1 matrix is incomplete on this runs root; do not claim a full multi-seed E1 result.",
-    "Only seed 0 encoder metrics were found for the present encoder names; treat conclusions as a seed-0 proxy comparison, not formal E1."
+    "Val and test are never mixed in aggregates or presentation tables.",
+    "std is sample standard deviation (n-1) and is omitted when n < 2; proxy mode never reports std (n=1 by design).",
+    "Do not use runs/tables_val.csv for MobileNet numbers (mixes v1 and v2).",
+    "PROXY MODE: comparing only mnv3l-v2 (encoder-mnv3l-s0-20261116) vs dinov2s-frozen-v1 (encoder-dinov2s-frozen-s0-20261117). This is not formal E1.",
+    "dinov2s-ft4 was not evaluated (no formal E1 fine-tuned artifact).",
+    "Do not calculate mean/std/significance from n=1.",
+    "Formal 3\u00d73 E1 matrix is incomplete on this runs root; do not claim a full multi-seed E1 result."
   ],
   "records": [
     {
