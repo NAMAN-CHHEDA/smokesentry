@@ -70,5 +70,24 @@ def test_run_n3_writes_csvs_with_baseline_cap_and_seed_summary(runs, tmp_path):
     assert set(points["budget"]) == {"fa<=1", "fa<=2", "fa<=3", "baseline-cap"}
     assert len(points) == 2 * 4
     assert (points["group"] == "temporal-gru-x-T8").all()
-    assert (summary["n_runs"] == 2).all() and len(summary) == 4
-    assert "pttd_min_std" in summary.columns
+    assert set(summary["subset"]) == {"all", "healthy"}
+    assert (summary.loc[summary["subset"] == "all", "n_runs"] == 2).all()
+    assert len(summary) == 8 and "pttd_min_std" in summary.columns
+
+
+def test_constant_score_run_is_flagged_and_alarms_on_every_frame(tmp_path):
+    """The always-alarm degenerate case: one event per fire, pTTD 0, but flagged collapsed."""
+    cfg, n3 = op.load_configs()
+    run = tmp_path / "temporal-cfc-x-T4-s0-20261123"
+    run.mkdir()
+    for split in ("val", "test"):
+        df = _preds(run.name, 0)
+        df["p_smoke"] = np.float32(0.484)
+        df.to_parquet(paths.preds_path(run, split), index=False)
+    pt = op.points_for_run(run, cfg, n3, [("fa<=3", 3.0)]).iloc[0]
+    assert pt["collapsed"] and pt["pttd_min"] == 0.0 and pt["pre_alarm_frac"] == 1.0
+    assert pt["fa_per_camera_hour"] == N_FIRES / (N_FIRES * N_PRE / 60)   # one event per fire
+    assert pt["within_cap"]                                                # the metric cannot tell
+    healthy = op.points_for_run(_make_run(tmp_path, "temporal-gru-x-T8-s0-20261123", 0), cfg, n3,
+                                [("fa<=3", 3.0)]).iloc[0]
+    assert not healthy["collapsed"] and healthy["pre_alarm_frac"] < 1.0
