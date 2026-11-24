@@ -1,0 +1,5 @@
+# N-3: alarm operating points on val (owner: Naman). Read by smokesentry/eval/operating_points.py.
+# The theta grid, the frame-threshold grid and the baseline FA cap come from configs/eval.yaml.
+k: [1, 2, 3, 4, 5]          # consecutive frames that must be >= theta (eval.yaml tries 1 to 3)
+fa_budgets: [1.0, 2.0, 3.0] # extra false-alarm caps, events per camera-hour on val
+include_baseline_cap: true  # also use the single-frame baseline's val FA rate (eval.yaml rule)
