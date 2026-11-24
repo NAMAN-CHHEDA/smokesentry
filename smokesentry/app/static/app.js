@@ -4,6 +4,16 @@
 const $ = (id) => document.getElementById(id);
 const state = { grid: null, timeline: null, idx: 0, ws: null };
 
+function reportError(error) {
+  $("status").textContent = String(error);
+}
+
+function stopReplay() {
+  if (state.ws) state.ws.close();
+  state.ws = null;
+  $("play").textContent = "▶ replay";
+}
+
 async function getJSON(url) {
   const r = await fetch(url);
   if (!r.ok) throw new Error(`${url}: ${r.status} ${await r.text()}`);
@@ -41,6 +51,8 @@ async function loadFires() {
 }
 
 async function loadTimeline() {
+  stopReplay();
+  state.timeline = null;
   const fire = $("fire").value;
   if (!fire) { $("status").textContent = "No fires in this split."; return; }
   const t = await getJSON(`/api/fires/${encodeURIComponent(fire)}/timeline${qs({
@@ -67,8 +79,11 @@ async function showFrame() {
   else heat.style.display = "none";
   const p = t.p_smoke ? t.p_smoke[state.idx].toFixed(3) : "n/a";
   const alarm = t.alarm_offset == null ? "no alarm" : `alarm at ${t.alarm_offset}s`;
-  $("status").innerHTML = `${fire} · offset ${off}s · label ${t.labels[state.idx]} · ` +
-    `p(smoke) ${p} · <span class="${t.alarm_offset == null ? "" : "alarm"}">${alarm}</span>`;
+  $("status").textContent = `${fire} · offset ${off}s · label ${t.labels[state.idx]} · p(smoke) ${p} · `;
+  const alarmText = document.createElement("span");
+  alarmText.className = t.alarm_offset == null ? "" : "alarm";
+  alarmText.textContent = alarm;
+  $("status").append(alarmText);
   drawTimeline();
 }
 
@@ -142,11 +157,11 @@ $("timeline").addEventListener("click", (ev) => {
   let best = 0;
   t.offsets.forEach((v, i) => { if (Math.abs(v - o) < Math.abs(t.offsets[best] - o)) best = i; });
   state.idx = best;
-  showFrame();
+  showFrame().catch(reportError);
 });
 
 $("play").addEventListener("click", () => {
-  if (state.ws) { state.ws.close(); state.ws = null; $("play").textContent = "▶ replay"; return; }
+  if (state.ws) { stopReplay(); return; }
   const run = $("run").value;
   if (!run) { $("status").textContent = "Pick a run to replay."; return; }
   const proto = location.protocol === "https:" ? "wss" : "ws";
@@ -158,15 +173,29 @@ $("play").addEventListener("click", () => {
     const msg = JSON.parse(ev.data);
     if (msg.error) { $("status").textContent = msg.error; return; }
     state.idx = state.timeline.offsets.indexOf(msg.offset_s);
-    showFrame();
+    showFrame().catch(reportError);
   };
-  ws.onclose = () => { state.ws = null; $("play").textContent = "▶ replay"; };
+  ws.onclose = () => { if (state.ws === ws) stopReplay(); };
+  ws.onerror = () => reportError("Replay connection failed; check the selected run and parameters.");
 });
 
-for (const id of ["run", "theta", "k"]) $(id).addEventListener("change", loadTimeline);
-for (const id of ["detRun", "xaiRun", "showGrid", "showHeat"]) $(id).addEventListener("change", showFrame);
-$("fire").addEventListener("change", loadTimeline);
-$("split").addEventListener("change", loadFires);
+$("run").addEventListener("change", () => {
+  $("theta").value = "";
+  $("k").value = "";
+  return loadTimeline().catch(reportError);
+});
+for (const id of ["theta", "k", "fire"]) {
+  $(id).addEventListener("change", () => loadTimeline().catch(reportError));
+}
+for (const id of ["detRun", "xaiRun", "showGrid", "showHeat"]) {
+  $(id).addEventListener("change", () => showFrame().catch(reportError));
+}
+$("split").addEventListener("change", () => loadFires().catch(reportError));
+$("frame").addEventListener("error", () => reportError("Processed frame is missing or unreadable."));
+$("heat").addEventListener("error", () => {
+  $("heat").style.display = "none";
+  reportError("Heatmap is missing or unreadable.");
+});
 window.addEventListener("resize", () => state.timeline && drawTimeline());
 
 (async () => {
