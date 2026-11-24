@@ -19,7 +19,11 @@ Read sections 1–3 and 7, then your own component in section 8. Rules for AI ag
 This README contains no results. Every number comes from a `runs/{run_id}/metrics_{split}.json`
 file written by `python -m smokesentry.eval.run_eval`.
 
-## Setup (Python 3.11, Windows or Mac)
+## Setup (Python 3.11+, Windows or Mac)
+
+`pyproject.toml` requires Python `>=3.11`. Prefer 3.11 when you have it; 3.12 is also fine
+(M-7 fresh-clone check used 3.12.2 on macOS). Always create a **new** venv in a clean clone —
+do not reuse another checkout's environment.
 
 ```bash
 git clone https://github.com/NAMAN-CHHEDA/smokesentry.git
@@ -32,6 +36,7 @@ git config core.hooksPath .githooks        # enables the CONTEXT.md commit check
 copy .env.example .env                     # Mac/Linux: cp .env.example .env
 # edit .env: SMOKESENTRY_DATA=<ABSOLUTE path to a folder outside the repo>
 python scripts/make_fake_data.py           # writes <SMOKESENTRY_DATA>/fake
+ruff check .                               # must be clean before you write code
 pytest -q                                  # must pass before you write code
 ```
 
@@ -46,6 +51,11 @@ it never touches your data folder or `runs/`):
 ```bash
 python scripts/smoke_test.py               # exits non-zero on any failure; see docs/SMOKE_TEST.md
 ```
+
+**Fake vs real data.** The commands above and the fake-data quickstart use synthetic frames only.
+They are not model-quality results. Real FIgLib runs, feature caches, and checkpoints live on the
+GPU machine and the shared Drive folder (ask Ayush). Without those artifacts you cannot reproduce
+a real C8 number from a fresh clone.
 
 On Colab use [scripts/colab_setup.ipynb](scripts/colab_setup.ipynb). On SJSU HPC start from
 [scripts/hpc/train_temporal.sbatch](scripts/hpc/train_temporal.sbatch).
@@ -75,6 +85,12 @@ python -m smokesentry.temporal.train --data-root "$FAKE" encoder_id=fake-mnv3l t
 python -m smokesentry.encoder.train --data-root "$FAKE" --smoke-test pretrained=false
 python -m smokesentry.detector.train --config dfire --data-root "$FAKE" --smoke-test
 
+# E1 plan only (M-4): nine encoder×seed jobs; caches are isolated *-e1 (not mnv3l-v2)
+python scripts/run_e1.py --smoke-test --dry-run --data-root "$FAKE"
+# Latency smoke only (M-5): writes runs/latency_*.json with provenance.production=false
+python -m smokesentry.encoder.latency --encoder mnv3l --smoke-test --device cpu --machine local-smoke
+# Production latency / GPU: see scripts/run_latency.md (needs real weights; Ayush on CUDA)
+
 # replay app on the fake data and the fake single-frame baseline
 python -m smokesentry.app.server --data-root "$FAKE" --runs-root "$FAKE/runs"   # http://127.0.0.1:8000
 ```
@@ -84,6 +100,9 @@ Report tables (mean ± std over seeds): `python -m smokesentry.eval.report_table
 Held-out scoring (`test`): pass `--tune-on-val` so the frame threshold and alarm (theta, k)
 are re-derived from `preds_val.parquet` only (never from test). Without it, `run_eval` uses the
 `configs/eval.yaml` defaults.
+
+A production DINOv2 run reloads through the real hub backbone (fixed in PR #26), so reloading
+it needs the hub weights (network) or a cached copy.
 
 ## Real-data pipeline (order of work)
 
