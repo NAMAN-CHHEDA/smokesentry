@@ -10,8 +10,10 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import json
 import re
 from pathlib import Path
+from typing import Annotated
 
 import numpy as np
 import pandas as pd
@@ -21,6 +23,7 @@ from fastapi.staticfiles import StaticFiles
 from omegaconf import OmegaConf
 
 from smokesentry import paths
+from smokesentry.contracts import validate_metrics
 from smokesentry.data.tiling import COLS, IMG_H, IMG_W, N_TILES, ROWS, STRIDE, TILE
 from smokesentry.temporal.alarm import alarm_mask, first_alarm_offset
 
@@ -64,12 +67,20 @@ class Store:
         return g.sort_values("offset_s")
 
     def run_dir(self, run_id: str) -> Path:
-        if not RUN_ID_RE.match(run_id):
+        if run_id in {".", ".."} or not RUN_ID_RE.fullmatch(run_id):
             raise HTTPException(400, "bad run id")
         run = self.runs_root / run_id
         if not run.is_dir():
             raise HTTPException(404, f"unknown run {run_id}")
         return run
+
+    def frame(self, fire_id: str, offset_s: int) -> pd.Series:
+        """C1 row for one available frame, or 404."""
+        g = self.fire_frames(fire_id)
+        row = g[g["offset_s"] == offset_s]
+        if row.empty:
+            raise HTTPException(404, "unknown frame")
+        return row.iloc[0]
 
     def run_table(self, run_id: str, fire_id: str, kind: str = "preds") -> pd.DataFrame:
         """Rows of one fire from runs/{run_id}/{kind}_{split}.parquet (kind: preds|detections)."""
@@ -93,6 +104,24 @@ def create_app(data_root: str | Path | None = None,
     default_theta, default_k = _alarm_defaults()
     app = FastAPI(title="SmokeSentry replay", version="0.1.0")
     app.state.store = store
+
+    def operating_point(run_id: str | None, theta: float | None,
+                        k: int | None) -> tuple[float, int]:
+        th, kk = default_theta, default_k
+        if run_id and (theta is None or k is None):
+            metric_file = paths.metrics_path(store.run_dir(run_id), "val")
+            if metric_file.is_file():
+                try:
+                    metrics = json.loads(metric_file.read_text(encoding="utf-8"))
+                    validate_metrics(metrics)
+                    if metrics["split"] != "val" or metrics["run_id"] != run_id:
+                        raise ValueError("validation metrics do not match this run")
+                    th, kk = float(metrics["alarm"]["theta"]), int(metrics["alarm"]["k"])
+                    if not 0 <= th <= 1:
+                        raise ValueError("alarm theta outside [0, 1]")
+                except (AssertionError, ValueError, TypeError, KeyError) as exc:
+                    raise HTTPException(503, f"invalid validation metrics for {run_id}") from exc
+        return th if theta is None else theta, kk if k is None else k
 
     @app.get("/api/health")
     def health() -> dict:
@@ -134,10 +163,10 @@ def create_app(data_root: str | Path | None = None,
         return out
 
     @app.get("/api/fires/{fire_id}/timeline")
-    def timeline(fire_id: str, run_id: str | None = None, theta: float | None = None,
-                 k: int | None = None) -> dict:
-        th = default_theta if theta is None else theta
-        kk = default_k if k is None else k
+    def timeline(fire_id: str, run_id: str | None = None,
+                 theta: Annotated[float | None, Query(ge=0, le=1)] = None,
+                 k: Annotated[int | None, Query(ge=1)] = None) -> dict:
+        th, kk = operating_point(run_id, theta, k)
         if run_id is None:
             g = store.fire_frames(fire_id)
             return {"offsets": g["offset_s"].astype(int).tolist(), "p_smoke": None,
@@ -151,11 +180,8 @@ def create_app(data_root: str | Path | None = None,
 
     @app.get("/api/frames/{fire_id}/{offset_s}/image")
     def frame_image(fire_id: str, offset_s: int) -> FileResponse:
-        g = store.fire_frames(fire_id)
-        row = g[g["offset_s"] == offset_s]
-        if row.empty:
-            raise HTTPException(404, "unknown frame")
-        path = paths.resolve(row["proc_path"].iloc[0], store.data_root)
+        row = store.frame(fire_id, offset_s)
+        path = paths.resolve(row["proc_path"], store.data_root)
         if not path.is_file():
             raise HTTPException(404, f"processed frame missing: {path.name}")
         return FileResponse(path, media_type="image/jpeg")
@@ -163,6 +189,7 @@ def create_app(data_root: str | Path | None = None,
     @app.get("/api/frames/{fire_id}/{offset_s}/overlays")
     def overlays(fire_id: str, offset_s: int, run_id: str | None = None,
                  det_run: str | None = None, xai_run: str | None = None) -> dict:
+        store.frame(fire_id, offset_s)
         p_tiles, boxes, heatmap_url = None, [], None
         if run_id:
             p = store.run_table(run_id, fire_id)
@@ -180,32 +207,33 @@ def create_app(data_root: str | Path | None = None,
 
     @app.get("/api/heatmaps/{xai_run}/{fire_id}/{offset_s}.png")
     def heatmap(xai_run: str, fire_id: str, offset_s: int) -> FileResponse:
-        store.fire_frames(fire_id)  # validates the fire id
+        store.frame(fire_id, offset_s)
         path = paths.heatmap_path(store.run_dir(xai_run), fire_id, offset_s)
         if not path.is_file():
             raise HTTPException(404, "no heatmap")
         return FileResponse(path, media_type="image/png")
 
     @app.websocket("/api/replay/{fire_id}")
-    async def replay(ws: WebSocket, fire_id: str, run_id: str, speed: float = 10.0,
-                     theta: float | None = None, k: int | None = None) -> None:
+    async def replay(ws: WebSocket, fire_id: str, run_id: str,
+                     speed: Annotated[float, Query(gt=0, allow_inf_nan=False)] = 10.0,
+                     theta: Annotated[float | None, Query(ge=0, le=1)] = None,
+                     k: Annotated[int | None, Query(ge=1)] = None) -> None:
         """One message per frame in time order: {offset_s, p_smoke, alarm}. speed 10 = one
         simulated minute every 6 s (the wait is the real gap divided by speed)."""
         await ws.accept()
         try:
+            th, kk = operating_point(run_id, theta, k)
             p = store.run_table(run_id, fire_id)
         except HTTPException as e:
             await ws.send_json({"error": e.detail})
             await ws.close()
             return
-        th = default_theta if theta is None else theta
-        kk = default_k if k is None else k
         offs, ps = p["offset_s"].to_numpy(), p["p_smoke"].to_numpy(np.float64)
         alarm = alarm_mask(ps, th, kk)
         try:
             for i, (o, pv) in enumerate(zip(offs, ps, strict=True)):
                 if i > 0:
-                    await asyncio.sleep(max(0.0, float(o - offs[i - 1]) / max(speed, 1e-6)))
+                    await asyncio.sleep(max(0.0, float(o - offs[i - 1]) / speed))
                 await ws.send_json({"offset_s": int(o), "p_smoke": round(float(pv), 6),
                                     "alarm": bool(alarm[i])})
             await ws.close()

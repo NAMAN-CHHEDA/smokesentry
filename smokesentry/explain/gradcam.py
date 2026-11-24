@@ -31,6 +31,7 @@ from smokesentry.data.build_index import load_frame_index
 from smokesentry.data.datasets import load_frame, normalize_tiles
 from smokesentry.data.tiling import TILE, frame_to_tiles
 from smokesentry.encoder.models import DinoV2Tile
+from smokesentry.explain.load_run import load_explain_run
 from smokesentry.explain.pointing import (
     pointing_hit,
     random_baseline,
@@ -117,7 +118,6 @@ def xai_run_id(method: str, cfg, given: str | None, n_methods: int) -> str:
 
 
 def main(argv: list[str] | None = None) -> None:
-    from smokesentry.encoder.extract_features import load_encoder_run
 
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -135,7 +135,7 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--runs-root", type=Path, default=None)
     args = ap.parse_args(argv)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    clf, cfg = load_encoder_run(args.encoder_run, device)
+    clf, cfg = load_explain_run(args.encoder_run, device)
     boxes = load_boxes(args.data_root)
     frames = select_frames(load_frame_index(args.data_root, args.split), boxes, args.split,
                            fires=args.fires, positives_only=args.positives_only,

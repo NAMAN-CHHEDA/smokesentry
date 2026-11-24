@@ -271,7 +271,9 @@ def build_pipeline_for_benchmark(
         "smoke_test": smoke_test,
         "encoder": enc_prov,
         "temporal_run": None,
-        "temporal_config": str(cfg.temporal_config),
+        # Filled from the resolved temporal config (TEMPORAL_KINDS: none|lstm|gru|cfc),
+        # not the latency.yaml default stem alone — so a GRU run is never labeled "none".
+        "temporal_config": None,
         "note": None,
     }
 
@@ -312,6 +314,9 @@ def build_pipeline_for_benchmark(
         provenance["note"] = (
             "smoke-test: randomly initialized temporal head; not a production result"
         )
+
+    # Canonical temporal kind from the head that was actually built (e.g. gru, not "none").
+    provenance["temporal_config"] = str(tcfg.temporal)
 
     pipe = FullPipeline(encoder, head.to(device).eval(), T=T, d_in=d_in).to(device).eval()
     for p in pipe.parameters():

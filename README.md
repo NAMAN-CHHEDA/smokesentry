@@ -19,7 +19,11 @@ Read sections 1–3 and 7, then your own component in section 8. Rules for AI ag
 This README contains no results. Every number comes from a `runs/{run_id}/metrics_{split}.json`
 file written by `python -m smokesentry.eval.run_eval`.
 
-## Setup (Python 3.11, Windows or Mac)
+## Setup (Python 3.11+, Windows or Mac)
+
+`pyproject.toml` requires Python `>=3.11`. Prefer 3.11 when you have it; 3.12 is also fine
+(M-7 fresh-clone check used 3.12.2 on macOS). Always create a **new** venv in a clean clone —
+do not reuse another checkout's environment.
 
 ```bash
 git clone https://github.com/NAMAN-CHHEDA/smokesentry.git
@@ -32,6 +36,7 @@ git config core.hooksPath .githooks        # enables the CONTEXT.md commit check
 copy .env.example .env                     # Mac/Linux: cp .env.example .env
 # edit .env: SMOKESENTRY_DATA=<ABSOLUTE path to a folder outside the repo>
 python scripts/make_fake_data.py           # writes <SMOKESENTRY_DATA>/fake
+ruff check .                               # must be clean before you write code
 pytest -q                                  # must pass before you write code
 ```
 
@@ -46,6 +51,11 @@ it never touches your data folder or `runs/`):
 ```bash
 python scripts/smoke_test.py               # exits non-zero on any failure; see docs/SMOKE_TEST.md
 ```
+
+**Fake vs real data.** The commands above and the fake-data quickstart use synthetic frames only.
+They are not model-quality results. Real FIgLib runs, feature caches, and checkpoints live on the
+GPU machine and the shared Drive folder (ask Ayush). Without those artifacts you cannot reproduce
+a real C8 number from a fresh clone.
 
 On Colab use [scripts/colab_setup.ipynb](scripts/colab_setup.ipynb). On SJSU HPC start from
 [scripts/hpc/train_temporal.sbatch](scripts/hpc/train_temporal.sbatch).
@@ -63,8 +73,10 @@ python scripts/make_fake_data.py
 
 # temporal head on cached fake features -> runs/temporal-cfc-fake-mnv3l-T4-s0-<date>/
 python -m smokesentry.temporal.train --data-root "$FAKE" encoder_id=fake-mnv3l temporal=cfc T=4 --smoke-test
+python -m smokesentry.temporal.predict --data-root "$FAKE" --run runs/<run_id> --split val
+python -m smokesentry.eval.run_eval    --data-root "$FAKE" --run runs/<run_id> --split val --tune-on-val
 python -m smokesentry.temporal.predict --data-root "$FAKE" --run runs/<run_id> --split test
-python -m smokesentry.eval.run_eval    --data-root "$FAKE" --run runs/<run_id> --split test
+python -m smokesentry.eval.run_eval    --data-root "$FAKE" --run runs/<run_id> --split test --tune-on-val
 
 # ablations need run_tag=..., or they overwrite the main run with the same temporal/T/seed
 python -m smokesentry.temporal.train --data-root "$FAKE" encoder_id=fake-mnv3l temporal=cfc T=4 cfc_timespans=false run_tag=nots --smoke-test
@@ -73,11 +85,24 @@ python -m smokesentry.temporal.train --data-root "$FAKE" encoder_id=fake-mnv3l t
 python -m smokesentry.encoder.train --data-root "$FAKE" --smoke-test pretrained=false
 python -m smokesentry.detector.train --config dfire --data-root "$FAKE" --smoke-test
 
+# E1 plan only (M-4): nine encoder×seed jobs; caches are isolated *-e1 (not mnv3l-v2)
+python scripts/run_e1.py --smoke-test --dry-run --data-root "$FAKE"
+# Latency smoke only (M-5): writes runs/latency_*.json with provenance.production=false
+python -m smokesentry.encoder.latency --encoder mnv3l --smoke-test --device cpu --machine local-smoke
+# Production latency / GPU: see scripts/run_latency.md (needs real weights; Ayush on CUDA)
+
 # replay app on the fake data and the fake single-frame baseline
 python -m smokesentry.app.server --data-root "$FAKE" --runs-root "$FAKE/runs"   # http://127.0.0.1:8000
 ```
 
 Report tables (mean ± std over seeds): `python -m smokesentry.eval.report_tables --split test`.
+
+Held-out scoring (`test`): pass `--tune-on-val` so the frame threshold and alarm (theta, k)
+are re-derived from `preds_val.parquet` only (never from test). Without it, `run_eval` uses the
+`configs/eval.yaml` defaults.
+
+A production DINOv2 run reloads through the real hub backbone (fixed in PR #26), so reloading
+it needs the hub weights (network) or a cached copy.
 
 ## Real-data pipeline (order of work)
 
@@ -96,6 +121,27 @@ Report tables (mean ± std over seeds): `python -m smokesentry.eval.report_table
 | Heatmaps | `python -m smokesentry.explain.gradcam --encoder-run runs/<enc> --split check` | C7 |
 
 Tile labels and FIgLib boxes are blocked on task D-0. See [docs/data_notes.md](docs/data_notes.md).
+
+## Real-fire replay
+
+Restore the processed frames and `index/frames.parquet` under `SMOKESENTRY_DATA`, and
+restore the selected run under `runs/<run_id>/`. The viewer needs `preds_test.parquet`
+for a test fire and reads alarm defaults from that run's `metrics_val.json`.
+Test-split demo fires (picked by eye before any model output, H14): `20190930_FIRE_om-s-mobo-c`
+(developing plume), `20180827_Holyflareup_sp-e-mobo-c` (low cloud before ignition),
+`20190716_Riverfire_rm-w-mobo-c` (missing frames / 120 s gaps).
+
+```bash
+python -m smokesentry.app.server --port 8000
+# open http://127.0.0.1:8000, select test, a run, and a fire, then replay
+```
+
+The timeline uses the available timestamps, including missing-frame gaps. The tile grid
+uses the 45 scores stored in C5. To show boxes, restore `detections_test.parquet` and
+select its detector run; heatmaps need `heatmaps/<fire_id>/<offset_s>.png` in an
+explanation run. Missing optional overlays are returned as empty boxes or no heatmap.
+Switching prediction runs reloads that run's validation alarm settings. Manual alarm
+overrides affect the viewer only. Replay reads saved files and does not require a GPU.
 
 ## Folder map
 

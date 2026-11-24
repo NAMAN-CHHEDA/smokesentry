@@ -7,7 +7,28 @@ new temporary fake data root, runs steps a–j below, prints this table, and exi
 step fails. It never touches your `SMOKESENTRY_DATA` folder or `<repo>/runs`. Options:
 `--keep` (keep the work folder), `--skip-pytest`, `--report FILE.md`.
 
-## How this run was done
+## M-7 re-check (2026-11-23)
+
+Fresh clone of `main` at `cccaccd` (outside the development checkout), new `.venv`, README setup
+typed literally on macOS 27.0.1 with Python 3.12.2 (satisfies `requires-python >=3.11`). Absolute
+`SMOKESENTRY_DATA` pointed at a disposable folder. Results (fake data only; not model quality):
+
+| Check | Result |
+|---|---|
+| `pip install -r requirements.txt` + `pip install -e .` | PASS |
+| `import smokesentry` / `fake_root()` | PASS |
+| `python scripts/make_fake_data.py` | PASS (6 fires, train/val/test, 45-tile geometry) |
+| `ruff check .` | PASS |
+| `pytest -q` | PASS — 255 passed |
+| `python scripts/smoke_test.py` (steps a–j) | PASS — ~497 s wall; all steps passed |
+| Real artifact reproduction (MobileNetV3 `encoder-mnv3l-s0-20261116`, CPU) | PASS — `run_eval` val and test rescore bit-matched Ayush's `metrics_val.json` / `metrics_test.json`; see the M-7 row in CONTEXT.md. DINOv2 not re-run |
+
+Also verified: `scripts/run_e1.py --smoke-test --dry-run` prints nine `*-e1` jobs and writes no
+artifacts; `python -m smokesentry.encoder.latency --smoke-test` writes a non-production JSON.
+Do not treat smoke timings or fake metrics as real-data results. See README for the DINOv2
+`load_encoder_run` / `pretrained=False` caveat (documented, not patched in M-7).
+
+## How this run was done (original, 2026-10-26)
 
 - **Date:** 2026-10-26, on Windows 11, Python 3.11.5, torch 2.14.1+cpu (Intel Core i3 laptop,
   CPU only).
@@ -18,7 +39,7 @@ step fails. It never touches your `SMOKESENTRY_DATA` folder or `<repo>/runs`. Op
 - **Final check:** after the fixes were pushed, a second fresh clone ran the script again. The
   table below is from that final run. Both temp clones were deleted afterwards.
 
-## Results
+## Results (original table from 710db97)
 
 Final run: a fresh clone of `main` at 710db97 from GitHub, with a new `.venv` and the README
 setup typed literally. The run took 267 s wall time; `scripts/smoke_test.py` exited 0.
