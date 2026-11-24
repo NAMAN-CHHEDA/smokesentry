@@ -1,0 +1,7 @@
+# N-3: alarm operating points on val (owner: Naman). Read by smokesentry/eval/operating_points.py.
+# The theta grid, the frame-threshold grid and the baseline FA cap come from configs/eval.yaml.
+k: [1, 2, 3, 4, 5]          # consecutive frames that must be >= theta (eval.yaml tries 1 to 3)
+fa_budgets: [1.0, 2.0, 3.0] # extra false-alarm caps, events per camera-hour on val
+include_baseline_cap: true  # also use the single-frame baseline's val FA rate (eval.yaml rule)
+collapse_min_val_auc: 0.70  # a run whose val ROC-AUC is below this is flagged collapsed: in the Nov 23 runs the
+                            # collapsed heads output one constant score (AUC 0.51 to 0.60), the healthy ones are 0.79 or higher
