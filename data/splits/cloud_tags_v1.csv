@@ -1,0 +1,122 @@
+fire_id,split,cloudy,notes
+20161113_FIRE_bl-n-mobo-c,test,0,
+20161113_FIRE_bm-n-mobo-c,test,0,
+20161113_FIRE_bm-w-mobo-c,test,0,"small cumulus high in sky, none near horizon"
+20170519_FIRE_rm-w-mobo-c,test,0,
+20170609_FIRE_sm-n-mobo-c,test,0,"hazy horizon, no cloud"
+20170625_BBM_bm-n-mobo,test,0,
+20170901_FIRE_om-s-mobo-c,test,1,broken cloud deck down to the horizon
+20170927_FIRE_smer-tcs9-mobo-c,test,0,
+20171026_FIRE_rm-n-mobo-c,test,0,
+20171026_FIRE_smer-tcs8-mobo-c,test,0,
+20171207_Lilac_rm-s-mobo,test,0,"sun glare and haze, no cloud"
+20180614_Bridle_hp-n-mobo-c,test,0,thin high streaks only
+20180726_FIRE_so-n-mobo-c,test,0,"overexposed sky, no cloud"
+20180726_FIRE_so-w-mobo-c,test,0,
+20180806_Holy_sp-s-mobo-c,test,0,haze only
+20180827_Holyflareup_sp-e-mobo-c,test,1,low marine cloud layer filling the valleys to the horizon
+20190610_Pauma_bh-w-mobo-c,test,1,low cloud deck over the horizon
+20190716_FIRE_bl-s-mobo-c,test,0,haze only
+20190716_FIRE_mg-n-mobo-c,test,0,
+20190716_FIRE_so-w-mobo-c,test,0,
+20190716_Riverfire_rm-w-mobo-c,test,0,haze only
+20190814_FIRE-pi-s-mobo-c,test,1,low cumulus along the distant ridgeline
+20190930_FIRE_om-s-mobo-c,test,0,
+20191001_FIRE_bh-w-mobo-c,test,1,thin low cloud strip on the horizon (marginal)
+20191001_FIRE_lp-s-mobo-c,test,1,small low clouds on the far horizon (marginal)
+20191001_FIRE_om-e-mobo-c,test,1,low clouds behind the distant ridge
+20191001_FIRE_om-s-mobo-c,test,1,"low cloud bank along the horizon, sun glare"
+20191001_FIRE_rm-w-mobo-c,test,1,scattered low cumulus just above the horizon
+20191001_FIRE_smer-tcs9-mobo-c,test,1,low cumulus along the horizon
+20191007_FIRE_lp-s-mobo-c,test,0,haze only
+20191007_FIRE_om-s-mobo-c,test,0,haze only
+20191007_FIRE_sm-s-mobo-c,test,0,haze and sun glare
+20200226_FIRE_rm-e-mobo-c,test,0,
+20200521_FIRE_om-n-mobo-c,test,0,haze only
+20200521_FIRE_om-s-mobo-c,test,0,haze only
+20200521_FIRE_om-w-mobo-c,test,0,haze only
+20200529_StructFire_wc-e-mobo-c,test,1,cumulus line along the horizon
+20200601_WILDLAND-DRILLS_ml-s-mobo-c,test,1,cumulus low over the ridge
+20200601_WILDLAND-DRILLS_mlo-e-mobo-c,test,1,cumulus just above the ridgeline
+20200601_WILDLAND-DRILLS_mlo-s-mobo-c,test,1,clouds down to the horizon
+20200601_WILDLAND-DRILLS_om-e-mobo-c,test,1,low cumulus band over the ridges
+20200601_WILDLAND-DRILLS_pi-e-mobo-c,test,1,low overcast
+20200813_VictoriaFire_lp-n-mobo-c,test,1,broken low cloud cover down to the hills
+20200828_BorderFire_om-w-mobo-c,test,1,marine layer below the peaks
+20200828_BorderFire_sm-s-mobo-c,test,1,marine layer filling the valleys
+20200930_DeLuzFire_rm-w-mobo-c,test,0,
+20201202_BondFire-nightime_sp-w-mobo-c,test,0,"night; city glow, cloud cannot be judged"
+20201202_WillowFire-nightime-near-CDF-HQ_lp-w-mobo-c,test,0,night; cloud cannot be judged
+20201202_WillowFire-nightime-near-CDF-HQ_om-n-mobo-c,test,0,night; cloud cannot be judged
+20201202_WillowFire-nightime-near-CDF-HQ_sm-n-mobo-c,test,0,night; cloud cannot be judged
+20201207_La_bh-s-mobo-c,test,1,night; low overcast lit orange by city lights (red glow of an existing fire at left)
+20201208_FIRE_om-s-mobo-c,test,1,cumulus along the horizon; an existing smoke column is also visible before this ignition
+20201223_Creekfire_bh-w-mobo-c,test,1,night; low overcast lit by city lights
+20210113_Borderfire_mlo-s-mobo-c,test,1,low cloud band along the horizon plus cirrus
+20210113_Borderfire_pi-s-mobo-c,test,1,low cloud streaks along the horizon
+20210204_FIRE_tp-s-mobo-c,test,0,clear; snow on the foreground
+20210319_FIRE_om-n-mobo-c,test,0,night; cloud cannot be judged
+20171016_FIRE_sdsc-e-mobo-c,val,0,"dawn; sky overexposed by the sun, no cloud seen"
+20180504_FIRE_bh-n-mobo-c,val,0,thin high cloud streaks only
+20180504_FIRE_rm-n-mobo-c,val,0,thin high cloud streaks only
+20180504_FIRE_smer-tcs10-mobo-c,val,0,
+20180504_FIRE_smer-tcs8-mobo-c,val,1,broken cumulus reaching the horizon
+20180522_FIRE_rm-e-mobo-c,val,1,low cumulus over the hills
+20180602_Alison_sp-s-mobo-c,val,0,haze only
+20180602_Alison_sp-w-mobo-c,val,0,haze only
+20180602_FIRE_rm-n-mobo-c,val,1,small low cloud bank on the right horizon (marginal)
+20180602_FIRE_smer-tcs8-mobo-c,val,0,
+20180602_FIRE_smer-tcs9-mobo-c,val,0,
+20180603_FIRE_bl-s-mobo-c,val,0,haze only
+20180603_FIRE_rm-w-mobo-c,val,0,
+20180603_FIRE_sm-n-mobo-c,val,1,fog and low stratus over the valley
+20180603_FIRE_sm-w-mobo-c,val,1,fog or marine layer bank on the horizon (marginal)
+20180603_FIRE_smer-tcs8-mobo-c,val,0,
+20180603_FIRE_smer-tcs9-mobo-c,val,0,haze only
+20180605_FIRE_rm-w-mobo-c,val,0,"heavy haze, no distinct cloud"
+20180605_FIRE_smer-tcs9-mobo-c,val,0,haze only
+20180611_fallbrook_rm-w-mobo-c,val,0,haze and glare
+20180614_FIRE_hp-s-mobo-c,val,0,thin high streaks only
+20180725_Cranston_hp-n-mobo-c,val,1,cumulus building over the mountains in the later frames
+20180725_Cranston_sp-e-mobo-c,val,0,haze only
+20180725_FIRE_smer-tcs10-mobo-c,val,1,"low stratus along the base of the mountains, sun glare"
+20180813_FIRE_bh-s-mobo-c,val,1,"small low cloud at the left edge near the horizon, heavy haze (marginal)"
+20180813_FIRE_bl-n-mobo-c,val,1,small cumulus at the right edge near the horizon (marginal)
+20180813_FIRE_mg-w-mobo-c,val,0,
+20190610_FIRE_bh-w-mobo-c,val,1,low cloud deck over the horizon
+20190728_FIRE_om-n-mobo-c,val,1,scattered cumulus just above the mountains
+20190728_FIRE_sp-n-mobo-c,val,0,high streaky cloud only
+20190801_Caliente_om-w-mobo,val,0,
+20190813_FIRE_69bravo-e-mobo-c,val,0,"ocean horizon haze, no cloud"
+20190814_Border_lp-s-mobo,val,0,haze only
+20190826_FIRE_pi-s-mobo-c,val,0,haze only
+20190826_FIRE_rm-w-mobo-c,val,0,high streaky cloud only
+20190826_FIRE_smer-tcs9-mobo-c,val,0,
+20190827_FIRE_so-w-mobo-c,val,0,
+20190829_FIRE_bl-n-mobo-c,val,0,haze only
+20190829_FIRE_pi-e-mobo-c,val,1,small cumulus on the right horizon (marginal)
+20190829_FIRE_rm-w-mobo-c,val,0,haze only
+20190829_FIRE_smer-tcs8-mobo-c,val,0,
+20191030_CopperCanyon_om-s-mobo-c,val,0,night; cloud cannot be judged
+20200202_FIRE_hp-w-mobo-c,val,0,
+20200205_FIRE_hp-w-mobo-c,val,1,stratus overcast down to the horizon
+20200206_FIRE_ml-s-mobo-c,val,0,
+20200306_FIRE_ml-s-mobo-c,val,0,thin high wisps only
+20200306_FIRE_mlo-n-mobo-c,val,1,cloud streaks just above the treeline horizon (marginal)
+20200306_FIRE_pi-n-mobo-c,val,0,high streaky cloud only
+20200608_FIRE_rm-w-mobo-c,val,0,haze only
+20200807_AppleFire-backfire-operation_hp-n-mobo-c,val,0,"brown haze layer over the mountains, no cloud"
+20200808_OliveFire_wc-e-mobo-c,val,0,haze only
+20200812_LakeFire_dwpgm-n-mobo-c,val,0,small cumulus high in the sky only
+20200813_SkylineFire_sp-n-mobo-c,val,1,broken cumulus down toward the horizon
+20200822_BrattonFire_lp-e-mobo-c,val,1,cumulus building over the hills
+20200822_BrattonFire_lp-s-mobo-c,val,0,haze; small cumulus high in the sky only
+20200822_SloaneFire_lp-n-mobo-c,val,1,cumulus building over the hills
+20200822_SloaneFire_lp-w-mobo-c,val,0,small cumulus high in the sky only
+20200911_FIRE_lp-e-mobo-c,val,1,uniform grey overcast (could be a smoke pall)
+20200911_FIRE_mlo-s-mobo-c,val,1,uniform grey overcast (could be a smoke pall)
+20200911_FIRE_pi-s-mobo-c,val,1,uniform overcast (could be a smoke pall)
+20201013_FIRE_cp-s-mobo-c,val,0,sun glare and haze
+20210107_Miguelfire_om-w-mobo-c,val,1,low cloud band along the horizon plus cirrus
+20210115_Bonitafire_tp-w-mobo-c,val,1,night; city-lit low cloud wisps near the horizon (marginal)
+20210810-Lyonsfire-housefire-lp-n-mobo-c,val,1,cumulus over the mountains near the horizon
