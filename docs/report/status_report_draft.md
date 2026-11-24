@@ -1,0 +1,264 @@
+# SmokeSentry: Project Status Report (draft, Nov 24)
+
+DATA 255 Deep Learning, Group 6: Ayush Gawai, Manav Patel, Naman Chheda, Mansi Verma
+
+> **Draft status.** Assembled by Naman from the team's merged files. Every number is copied from a
+> `runs/*/metrics_*.json` file, a table generated from those files, or a section a teammate wrote and
+> Naman checked against them; the source is named in each table. Items marked **[TODO owner]** are
+> not in the repository yet. This draft follows the structure of the Oct 28 report (sections 1 to 6).
+> Generative-AI assistance (Claude Code) was used for drafting, tagging and code; disclosure text is in
+> section 7.
+
+## 1. Project summary
+
+SmokeSentry detects wildfire smoke in HPWREN camera images within minutes of ignition. Each frame is
+cut into 45 tiles; a tile encoder scores them, a temporal model checks whether a plume persists across
+recent frames, a cross-tile transformer combines the tiles, and an alarm rule decides when to alert a
+person. Our core research question was whether a liquid neural network (closed-form continuous-time,
+CfC) confirms smoke over time better than an LSTM or GRU, especially when frames arrive at irregular
+intervals.
+
+**What we found, in four sentences.**
+
+1. A frozen DINOv2 ViT-S/14 encoder works (validation AP 0.876); our MobileNetV3 encoder collapsed to
+   near-chance ranking (validation AP 0.543).
+2. A window of 8 frames in front of the DINOv2 features adds about +0.03 test average precision over the
+   single-frame encoder, and the alarm fires about 3 minutes earlier at a comparable false-alarm budget;
+   the gain is modest and rests on 3 seeds and 57 test fires.
+3. CfC did not beat GRU or LSTM: it collapsed to a constant output in 8 of 12 runs, and its healthy
+   runs were not better.
+4. Clouds are a real false-alarm source: DINOv2-based models fire about 1.3 to 1.8 times as often on
+   the lead-in frames of cloudy fires as on clear ones on test (provisional, see 3.7).
+
+## 2. Progress toward the goal
+
+### 2.1 Codebase and process
+
+The `smokesentry` package is on GitHub with continuous integration. On `main` there are 313 tests that run on
+CPU, and `ruff` is clean. 30 pull requests have been merged; every code pull request from a teammate was reviewed before merging.
+Shared interface contracts (file formats, shapes, validators) are enforced in code, and a shared
+`CONTEXT.md` records what is done, open and next for every person and for the agents they use.
+
+| Component | Status | Owner |
+|---|---|---|
+| Contracts, tiling, validators, synthetic data | Done, tested | Ayush |
+| Data: index, preprocessing, tile labelling, downloader | Done; run on real data | Ayush |
+| Tile encoders (MobileNetV3, DINOv2), training, feature extraction, DINOv2 reload | Done; real runs | Manav |
+| Temporal models (none, LSTM, GRU, CfC), cross-tile transformer, alarm rule | Done; 42 real runs on DINOv2 features (3 seeds each) | Naman |
+| Sweep launchers (E1, E2 to E4), operating-point and ablation tools | Done, tested | Manav, Naman |
+| Detector (YOLO11s), Grad-CAM and Grad-CAM++ | Done; real runs | Mansi |
+| Evaluation harness, replay web app | Done, tested; demo on real files | Ayush |
+| Latency harness | Done; GPU and CPU numbers on one workstation | Manav, Ayush |
+| Cloud tags (121 fires) | Done (Claude-assisted); agreement check pending | Mansi, Naman |
+| Reproducibility (fresh clone, real artifact rescore) | Done | Manav |
+
+### 2.2 Data
+
+We use the HPWREN Fire Ignition images Library (FIgLib). Splits are by fire (fixed seed 255, 60/20/20), the 9
+publicly boxed fires are a check set, and sequences from 2022 onward are a later test set.
+
+| split | fires | frames | positive frames | positive share | fires with missing frames |
+|---|---|---|---|---|---|
+| train | 176 | 13,777 | 6,946 | 0.504 | 47 |
+| val | 64 | 5,116 | 2,576 | 0.504 | 10 |
+| test | 57 | 4,488 | 2,284 | 0.509 | 15 |
+| check | 9 | 609 | 309 | 0.507 | 3 |
+| test2 | 192 | 15,440 | 7,846 | 0.508 | 15 |
+| omitted | 26 | 2,017 | 1,040 | 0.516 | 8 |
+| **total** | **524** | **41,447** | | **0.507** | **98** |
+
+Source: `index/stats.json` (Ayush, Nov 16). Every split is about 50% positive, so a model that always
+predicts smoke scores F1 0.670 on validation. F1 alone cannot separate a useful model from a collapsed one, so every
+metrics file also carries ROC-AUC, average precision (AP) and the always-positive F1.
+
+### 2.3 Method, as built
+
+- **Weak supervision.** FIgLib's smoke masks are not public. The encoder is trained with multiple-instance
+  learning: the frame score is pooled from the 45 tile logits and trained against the frame label. Positives in the
+  first 180 s after the first visible plume are left out of the loss but still evaluated.
+- **Temporal models** receive the real time gap between frames; missing frames are never interpolated. CfC also uses
+  it as integration time (Hasani et al., 2022).
+- **Selection on validation only.** Thresholds, alarm points (theta, k), early stopping and the choice of configuration all
+  use validation. Test was scored once per finished model, at the settings fixed on validation.
+- **Alarm rule.** An alarm fires when the smoke probability is at least theta for k consecutive available frames. Time to detection
+  (TTD) is measured from the first positive frame; penalized TTD (pTTD) charges a missed fire its whole observed
+  post-ignition horizon.
+
+## 3. Findings and results
+
+All results are on the 64 validation fires or, where stated, the 57 held-out test fires, at settings chosen on validation.
+"Healthy" means a run whose validation ROC-AUC is at least 0.70; the rest output a constant score (AUC 0.51 to 0.60) and are
+reported separately, because a constant score scores well on alarm metrics for the wrong reason (see 3.5).
+
+### 3.1 Encoders (Manav, M-6 and M-8)
+
+One-seed proxy comparison; the planned three-encoder, three-seed matrix was cut for time, and DINOv2 fine-tuning was not evaluated.
+
+| Encoder | Run | Val ROC-AUC | Val AP | Test ROC-AUC | Test AP |
+|---|---|---|---|---|---|
+| MobileNetV3-Large | `encoder-mnv3l-s0-20261116` | 0.557 | 0.543 | 0.493 | 0.504 |
+| DINOv2 ViT-S/14, frozen | `encoder-dinov2s-frozen-s0-20261117` | 0.839 | 0.876 | 0.724 | 0.762 |
+
+MobileNet's tuned F1 (0.670) equals the always-positive F1 (0.670) and its F1 at a fixed 0.5 is 0.0: F1 hid the failure. In the
+labels, every positive frame has all 45 tile labels unknown (no positive tile), so tile loss never sees a positive and
+only the frame-level loss can learn smoke (docs/m2_mobilenet_collapse.md). This is strong evidence, not proof, that weak
+supervision caused the collapse. DINOv2 trained under the same regime passes the working bar we set before the experiments
+(validation ROC-AUC at least 0.75 and AP at least 0.65).
+
+### 3.2 Temporal models on the DINOv2 cache (Naman, N-7)
+
+Mean ± std over healthy seeds; test at the operating points fixed on validation (A-9). "Runs" is the number of seeds.
+
+| Model | Runs (healthy) | Val AP | Test AP | Test ROC-AUC | Test F1 | Test pTTD (min) | Test FA / camera-hour |
+|---|---|---|---|---|---|---|---|
+| Single frame (encoder) | 1 (1) | 0.876 | 0.762 | 0.724 | 0.670 | 4.56 | 4.86 |
+| T=1 head ("none") | 3 (2) | 0.877 ± 0.007 | 0.769 ± 0.003 | 0.715 | 0.636 ± 0.007 | 6.44 ± 1.04 | 3.64 ± 0.51 |
+| GRU T8, max aggregator | 3 (3) | 0.902 ± 0.005 | 0.794 ± 0.019 | 0.759 ± 0.011 | 0.691 ± 0.007 | 3.52 ± 2.32 | 2.90 ± 0.12 |
+| GRU T8 | 3 (3) | 0.897 ± 0.003 | 0.795 ± 0.009 | 0.759 ± 0.011 | 0.697 ± 0.013 | 5.78 ± 1.33 | 2.04 ± 0.61 |
+| LSTM T8 | 3 (3) | 0.895 ± 0.002 | 0.795 ± 0.004 | 0.764 ± 0.004 | 0.674 ± 0.005 | 7.82 ± 0.46 | 2.03 ± 0.11 |
+| LSTM T4 | 3 (3) | 0.884 ± 0.004 | 0.790 ± 0.006 | 0.740 ± 0.010 | 0.671 ± 0.008 | 4.91 ± 2.13 | 2.93 ± 0.56 |
+| GRU T4 | 3 (3) | 0.889 ± 0.001 | 0.782 ± 0.007 | 0.733 ± 0.006 | 0.664 ± 0.013 | 6.85 ± 1.29 | 2.57 ± 0.64 |
+| GRU T2 | 3 (3) | 0.876 ± 0.007 | 0.770 ± 0.012 | 0.721 ± 0.007 | 0.661 ± 0.006 | 6.17 ± 0.12 | 3.63 ± 0.34 |
+| LSTM T2 | 3 (3) | 0.879 ± 0.008 | 0.773 ± 0.008 | 0.721 ± 0.008 | 0.656 ± 0.007 | 6.35 ± 0.26 | 3.52 ± 0.86 |
+| CfC T2 | 3 (2) | 0.881 ± 0.000 | 0.768 ± 0.011 | 0.716 ± 0.007 | 0.635 ± 0.011 | 5.74 ± 0.65 | 2.65 ± 0.25 |
+| CfC T8 | 3 (1) | 0.889 | 0.758 | 0.739 | 0.674 | 5.95 | 1.61 |
+
+The single-frame row uses its own validation-tuned alarm point without a false-alarm cap (it is the baseline that sets the cap), so its pTTD and FA differ from the capped row in 3.4.
+Source: `n7_main_table.md` (generated by `python -m smokesentry.eval.ablations` from the Drive runs folder, 2026-11-24).
+
+**Does a window help?** Compared with the single-frame run, the AP gain at T=8 is +0.033 for GRU T8 and LSTM T8 and +0.032
+for GRU T8 with the max aggregator; the 95% interval from resampling the 57 test fires excludes zero (+0.004 to +0.060). It does not
+for T=4 (+0.027 and +0.020) or for the T=1 head (+0.006), so the gain comes from the window, not from retraining the head. The interval covers
+fire sampling only, not the 3 seeds. On validation the same pattern holds (+0.019 to +0.026 for T=8).
+
+**Core question: CfC against LSTM and GRU.** CfC collapsed to a constant score in 8 of its 12 DINOv2 runs, against none of the 18 GRU and LSTM
+runs in the main grid. Its healthy runs were not better (CfC T2 test AP 0.768 against 0.770 for GRU T2 and 0.773 for LSTM T2; the one healthy CfC T8 run
+0.758 against 0.795). We cannot say CfC is worse once trained, only that on this data and with our recipe it is
+unstable and shows no advantage.
+
+### 3.3 Ablations (Naman, N-4)
+
+Seed-matched pairs (variant minus reference); "collapsed" counts the 3 seeds.
+
+| Pair | Reference collapsed | Variant collapsed | Both healthy | Val AP difference (both healthy) | Test AP difference (both healthy) |
+|---|---|---|---|---|---|
+| CfC without timespans | 2 | 2 | 0 | n/a | n/a |
+| LSTM without the dt (gap) feature | 0 | 2 | 1 | +0.007 | -0.015 |
+| Mean aggregator over tiles (reference GRU T8) | 0 | 2 | 1 | -0.088 | -0.130 |
+| Max aggregator over tiles (reference GRU T8) | 0 | 0 | 3 | +0.005 | -0.001 |
+
+The CfC ablation is inconclusive because both sides collapse. Removing the time-gap feature from the LSTM collapsed 2 of 3 seeds against none with
+it, so on this evidence the gap feature helps training stability rather than accuracy. The max aggregator matches the transformer and is simpler; the mean
+aggregator is unstable (2 of 3 collapse). With 3 seeds none of this is significant.
+
+### 3.4 Alarm operating points (Naman, N-3)
+
+For each run, (theta, k) is chosen on validation as the lowest pTTD whose false-alarm rate stays within the single-frame baseline's rate (3.496 events
+per camera-hour); test is then scored at that fixed point. Healthy runs only; mean ± std over seeds.
+
+| Model | Val pTTD (min) | Val FA/h | Test pTTD (min) | Test detect within 5 min | Test FA/h | Share of pre-ignition frames under alarm (test) |
+|---|---|---|---|---|---|---|
+| GRU T8, max aggregator | 3.22 ± 2.01 | 2.49 | 3.52 ± 2.32 | 0.81 | 2.90 | 0.53 |
+| LSTM T4 | 4.61 ± 1.75 | 2.61 | 4.91 ± 2.13 | 0.77 | 2.93 | 0.44 |
+| GRU T8 | 5.31 ± 1.30 | 1.77 | 5.78 ± 1.33 | 0.70 | 2.04 | 0.34 |
+| Single-frame DINOv2 | 4.40 | 3.50 | 6.74 | 0.61 | 4.38 | 0.31 |
+| T=1 head | 5.59 ± 0.52 | 3.28 | 6.44 ± 1.04 | 0.67 | 3.64 | 0.29 |
+| Detector (YOLO11s) | 9.18 | 2.46 | 12.30 | 0.51 | 2.12 | 0.25 |
+
+At the same validation budget the best temporal head alarms about 3.5 minutes after ignition on test against 6.7 for the single-frame encoder, with fewer
+false-alarm events (2.90 against 4.38 per camera-hour). Three cautions: the seed std is 2.0 to 2.3 minutes, so differences under about 2 minutes are noise; false alarms per camera-hour are
+higher on test than on validation for every model; and the alarm stays on for a large share of the lead-in (0.53 for the best head on test), which an event count hides.
+
+### 3.5 Why alarm metrics alone mislead
+
+A model that outputs one constant score above theta alarms on every frame. That counts as one false-alarm event per fire, so it meets any false-alarm budget and gets
+pTTD 0. The collapsed MobileNet encoder shows pTTD 0.02 and a detect rate of 1.0 on test for exactly this reason. We therefore flag collapsed runs (validation ROC-AUC below 0.70) and
+compare only healthy runs, and we report ROC-AUC and AP beside every alarm number.
+
+### 3.6 Detector and explainability (Mansi)
+
+- **D-Fire detector (YOLO11s, 60 epochs).** Test mAP@50: smoke class 0.851, all classes 0.791 (`smokesentry_meta.json`).
+- **On FIgLib frames without fine-tuning** (frame score = highest box confidence): validation AP 0.761 and test AP 0.690 (ROC-AUC 0.734 and 0.646), so it ranks smoke below the
+  DINOv2 encoder. On the 9 check fires (609 frames) with public boxes, box mAP@50 is 0.260 (precision 0.361, recall 0.340).
+- **Grad-CAM on the DINOv2 encoder** (309 boxed check frames): the peak lands inside a smoke box on 149 of 309 frames (0.482) for Grad-CAM and 72 of 309 (0.233) for Grad-CAM++,
+  against 0.008 for a random point weighted by box area.
+
+### 3.7 Cloud false alarms (provisional)
+
+We tagged all 121 validation and test fires as cloudy or clear from four pre-ignition frames each (47 cloudy), with Claude's help. The rate below is the share of
+pre-ignition frames above the model's own threshold (healthy runs, mean ± std over seeds).
+
+| Model | Test, cloudy fires | Test, clear fires | Val, cloudy | Val, clear |
+|---|---|---|---|---|
+| Single-frame DINOv2 | 0.437 | 0.244 | 0.301 | 0.152 |
+| GRU T8, max aggregator | 0.353 ± 0.046 | 0.232 ± 0.017 | 0.149 ± 0.049 | 0.086 ± 0.009 |
+| GRU T8 | 0.353 ± 0.028 | 0.280 ± 0.021 | 0.198 ± 0.009 | 0.134 ± 0.006 |
+| LSTM T8 | 0.255 ± 0.041 | 0.179 ± 0.012 | 0.115 ± 0.027 | 0.080 ± 0.007 |
+| Detector | 0.235 | 0.264 | 0.192 | 0.213 |
+
+DINOv2-based models fire more on cloudy lead-ins (the single-frame encoder about 1.8 times as often on test); the detector does not show the gap. Compare the ratio inside a
+model, not levels across models, since thresholds differ. The numbers stay provisional until an independent second tagger labels 20 fires **[TODO Naman: 20 tags, then percent agreement and Cohen's kappa; Mansi's S-9 section has the method]**.
+
+### 3.8 Speed
+
+Forward pass only, one frame of 45 tiles, 50 warm-up and 200 timed iterations, one Windows workstation (RTX 5080 Laptop GPU, Intel Core Ultra 9 275HX CPU).
+
+| Model | GPU (ms) | CPU (ms) |
+|---|---|---|
+| MobileNetV3-Large encoder | 9.63 ± 0.99 | 143.83 ± 20.52 |
+| DINOv2 ViT-S/14 encoder | 50.63 ± 2.04 | 872.21 ± 47.02 |
+| DINOv2 + GRU T8 + cross-tile transformer | 51.42 ± 1.55 | 880.85 ± 48.48 |
+
+Cameras send about one frame a minute, so even the CPU pipeline (under 1 s) runs in real time. A second machine (Manav's laptop) gave implausible CPU numbers and is being rerun
+**[TODO Manav]**. The pipeline JSON labels its head `none` because it was written before the label fix; the timed head was the GRU.
+
+### 3.9 Replay demo (Ayush)
+
+A FastAPI page replays a saved test fire frame by frame with the 45-tile score grid, the probability timeline, the alarm (the validation-tuned point), detector boxes and, optionally,
+a Grad-CAM heatmap; it runs no model and needs no GPU. Demo fires were picked by eye before looking at any model output: `20190930_FIRE_om-s-mobo-c`, `20180827_Holyflareup_sp-e-mobo-c` and
+`20190716_Riverfire_rm-w-mobo-c`. A 52-second backup recording is on the team Drive. The temporal head's own tile output is not meaningful (its tile loss sees only pre-ignition negatives), so the grid shows the encoder's tile scores.
+The heatmap toggle needs the Grad-CAM images (Mansi's zips) unpacked into the explanation run folder **[TODO Ayush]**.
+
+### 3.10 Reproducibility (Manav)
+
+On a fresh clone with a new environment (macOS, Python 3.12), install, fake data, the tests and the full smoke script pass. Rescoring Ayush's MobileNet predictions with `run_eval` reproduced validation F1 0.6704684317718942 and test
+F1 0.6717329757115184 bit for bit. We also recomputed all 120 validation and test metrics files on the Drive runs folder from their prediction files, and they match; every test file uses the operating
+point fixed on validation.
+
+## 4. Difficulties and how we resolved them
+
+| Difficulty | Effect | Resolution |
+|---|---|---|
+| No pixel-level smoke labels; boxes for only 9 fires | The encoder learns from frame labels only; MobileNet collapsed | Multiple-instance learning; ROC-AUC, AP and always-positive F1 in every metrics file; DINOv2 encoder |
+| A 50%-positive split makes a collapsed model look fine on F1 | We nearly trusted a model that learned the class prior | Ranking metrics and a collapsed-run flag everywhere |
+| CfC and several ablation runs collapse by seed | Ablation differences are mostly seed instability | Report healthy seeds and the collapse count separately; claim nothing significant over 3 seeds |
+| Alarm metrics can be gamed by an always-alarm model | pTTD 0 and detect rate 1.0 for a collapsed model | Pre-ignition alarm share and a collapse flag next to every alarm number |
+| One GPU workstation held all data, caches and checkpoints; a restart killed the DINOv2 run after 7 of 20 epochs | Risk and delay | Kept the best checkpoint (epoch 4, selected on validation); moved every artifact to a shared Drive folder |
+| Stale or mixed result tables (`tables_val.csv` mixed MobileNet v1 and v2) | Risk of quoting wrong numbers | Rebuilt the tables from the metrics files and recorded the problem in `CONTEXT.md`; never quote the old table |
+| The real DINOv2 checkpoint could not be loaded by the shared loader | Blocked Grad-CAM and feature extraction | Fixed in the loader and validated on the real checkpoint; Grad-CAM also got a loader that needs no download |
+| Merge conflicts in the shared status file | Wasted review time | A written rule: edit only your own lines, newest log row on top, merge `main` before review |
+| Test accuracy lower than validation for every model (e.g. GRU T8 AP 0.897 to 0.795) | Headline numbers are lower than selection numbers | Quote test as the headline and validation only for selection; say the test set has 57 fires |
+
+## 5. Remaining tasks
+
+| Task | Owner | Due (proposed) |
+|---|---|---|
+| Independent 20-fire cloud tags, then agreement and kappa | Naman | Nov 25 |
+| Rescored runs and the N-3, N-4, N-7 tables uploaded to the team Drive | Ayush (upload), Naman | Nov 25 |
+| Laptop CPU latency rerun with fixed threads | Manav | Nov 25 |
+| Unpack the Grad-CAM zips for the demo; rehearse | Ayush, Mansi | Nov 28 |
+| Encoder slides and cloud slides added to the talk deck | Manav, Mansi | Nov 28 |
+| Merge the section texts and figures into one report; convert to the submission format | Naman | Draft Nov 25; final Nov 30 |
+| Confirm Gu and Dao's venue; each teammate reads their review paragraphs against the papers | All | Nov 28 |
+| Final presentation | All | Dec 2 |
+
+## 6. Literature review
+
+Carry over the 17-paper review from the Oct 28 report and update it with the references below **[TODO Naman, with Mansi: the references list was metadata-checked, but nobody has checked each review paragraph's numbers against its paper]**.
+The reference list is in `docs/references.md` (APA 7, 25 entries); the report may cite only entries on that list.
+
+## 7. Notes on AI assistance and sources
+
+- Code, tagging support and drafting used Claude Code (Anthropic). The cloud tags and the references check were produced with Claude's help; each teammate's section lists what they wrote themselves **[TODO each: disclosure sentence]**.
+- Every result in this report comes from files produced by `smokesentry.eval.run_eval` or from tables generated from them; the sources are the Drive runs folder of 2026-11-24, `CONTEXT.md` ("FOR THE REPORT"), `docs/m8_encoder_sources.md` and `docs/e1_analysis/e1_analysis.md`.
+- Mansi's S-9 section and Ayush's A-11 section (Drive `report/`) are the longer versions of 3.6, 3.7, 2.2 and 3.9 **[TODO Naman: merge Mansi's text once received]**.
