@@ -7,7 +7,13 @@ For every run the (theta, k) sweep is computed on preds_val.parquet only. For ea
 budget (configs/eval_n3.yaml, plus the baseline's own val rate when --baseline-run is given) the
 point with the lowest penalized TTD whose val FA/camera-hour stays within the budget is chosen,
 using run_eval.choose_operating_point. Writes operating_points_val.csv (one row per run and
-budget) and operating_points_summary.csv (mean and std over the seeds of each configuration).
+budget) and operating_points_summary.csv (mean and std over the seeds of each configuration,
+once over all seeds and once over the healthy ones).
+
+A model that outputs one constant score above theta alarms on every frame. That is ONE false
+alarm event per fire, so it meets any FA/camera-hour budget and gets pTTD 0. Every row therefore
+carries pre_alarm_frac (share of pre-ignition frames under alarm), val_roc_auc and a collapsed
+flag (val ROC-AUC below configs/eval_n3.yaml collapse_min_val_auc); compare only healthy runs.
 
 --score-test also scores preds_test.parquet at the point fixed on val and adds test_* columns.
 The point never depends on test; run this only after results are frozen (AGENTS.md rule 9).
@@ -25,9 +31,10 @@ from omegaconf import OmegaConf
 from smokesentry import paths
 from smokesentry.contracts import validate_preds
 from smokesentry.eval.false_alarms import fa_per_camera_hour
-from smokesentry.eval.metrics import best_threshold_on_val, threshold_grid
+from smokesentry.eval.metrics import best_threshold_on_val, ranking_metrics, threshold_grid
 from smokesentry.eval.report_tables import group_id
 from smokesentry.eval.run_eval import alarm_block, alarm_sweep, choose_operating_point, sweep_thetas
+from smokesentry.temporal.alarm import alarm_mask
 
 KEEP = ["theta", "k", "pttd_min", "ttd_mean_min", "detect_rate_2min", "detect_rate_5min",
         "fa_events", "fa_per_camera_hour", "fires_detected"]
@@ -54,6 +61,15 @@ def budgets_for(n3, cap: float | None) -> list[tuple[str, float | None]]:
     return out
 
 
+def pre_alarm_frac(preds: pd.DataFrame, theta: float, k: int) -> float:
+    """Share of pre-ignition frames under alarm (1.0 = the alarm is on for the whole lead-in)."""
+    on = total = 0
+    for _, g in preds.sort_values("offset_s").groupby("fire_id"):
+        m = alarm_mask(g["p_smoke"].to_numpy(), theta, k) & (g["offset_s"].to_numpy() < 0)
+        on, total = on + int(m.sum()), total + int((g["offset_s"] < 0).sum())
+    return on / total if total else float("nan")
+
+
 def points_for_run(run: Path, cfg, n3, budgets: Sequence[tuple[str, float | None]],
                    score_test: bool = False) -> pd.DataFrame:
     """One row per budget for one run: the val-chosen (theta, k) and its val metrics."""
@@ -64,6 +80,7 @@ def points_for_run(run: Path, cfg, n3, budgets: Sequence[tuple[str, float | None
     thetas = sweep_thetas(threshold_grid(**cfg.alarm_sweep.theta), thr,
                           bool(cfg.alarm_sweep.get("include_frame_threshold", True)))
     sweep = alarm_sweep(val, thetas, list(n3.k), list(cfg.detect_rate_minutes))
+    auc = float(ranking_metrics(val["label"].to_numpy(), val["p_smoke"].to_numpy())["roc_auc"])
     test = None
     if score_test:
         test = pd.read_parquet(paths.preds_path(run, "test"))
@@ -74,26 +91,35 @@ def points_for_run(run: Path, cfg, n3, budgets: Sequence[tuple[str, float | None
         row = sweep[(sweep["theta"] == theta) & (sweep["k"] == k)].iloc[0]
         out = {"run_id": run.name, "group": group_id(run.name), "budget": label, "fa_cap": cap,
                "frame_threshold": thr, **{c: row[c] for c in KEEP},
+               "pre_alarm_frac": pre_alarm_frac(val, theta, k), "val_roc_auc": auc,
+               "collapsed": auc < float(n3.collapse_min_val_auc),
                "within_cap": cap is None or (row["fa_per_camera_hour"] or 0.0) <= cap + 1e-12}
         if test is not None:
             tb = alarm_block(test, theta, k, list(cfg.detect_rate_minutes))
             out.update({f"test_{c}": tb[c] for c in KEEP if c not in ("theta", "k")})
+            out["test_pre_alarm_frac"] = pre_alarm_frac(test, theta, k)
         rows.append(out)
     return pd.DataFrame(rows)
 
 
 def summarize(points: pd.DataFrame) -> pd.DataFrame:
-    """Mean and sample std over the seeds of each (group, budget)."""
+    """Mean and sample std over the seeds of each (group, budget), for subset "all" and for
+    "healthy" (collapsed runs left out; n_runs says how many remain)."""
     cols = [c for c in points.columns if c.startswith("test_") or c in
-            ("pttd_min", "detect_rate_5min", "fa_per_camera_hour", "theta", "k")]
-    num = points[["group", "budget", *cols]].copy()
-    num[cols] = num[cols].apply(pd.to_numeric, errors="coerce")
-    g = num.groupby(["group", "budget"])
-    out = g.size().rename("n_runs").to_frame()
-    for c in cols:
-        out[f"{c}_mean"] = g[c].mean()
-        out[f"{c}_std"] = g[c].std(ddof=1)
-    return out.reset_index()
+            ("pttd_min", "detect_rate_5min", "fa_per_camera_hour", "pre_alarm_frac",
+             "val_roc_auc", "theta", "k")]
+    parts = []
+    for subset, sub in (("all", points), ("healthy", points[~points["collapsed"]])):
+        num = sub[["group", "budget", *cols]].copy()
+        num[cols] = num[cols].apply(pd.to_numeric, errors="coerce")
+        g = num.groupby(["group", "budget"])
+        out = g.size().rename("n_runs").to_frame()
+        for c in cols:
+            out[f"{c}_mean"] = g[c].mean()
+            out[f"{c}_std"] = g[c].std(ddof=1)
+        out.insert(0, "subset", subset)
+        parts.append(out.reset_index())
+    return pd.concat(parts, ignore_index=True)
 
 
 def run_n3(runs: Sequence[Path], baseline_run: Path | None, out_dir: Path,
