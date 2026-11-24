@@ -60,5 +60,20 @@ offline stub). Pass `--encoder-checkpoint` pointing at a real `best.pt` instead.
   config or the loaded run; smoke uses `configs/temporal/none.yaml`, T=1).
 - `provenance.production` — `false` for `--smoke-test` or stub weights; do not put
   those numbers in the report tables.
+- **Timing fields are model-forward milliseconds only** (schema v2): `mean_ms`,
+  `std_ms`, `min_ms`, `max_ms`, `median_ms`, `p95_ms`, plus aliases
+  `mean_model_forward_ms` / `median_model_forward_ms` / `p95_model_forward_ms`.
+  Warm-up, construction, checkpoint I/O and JSON write are excluded. Schema v1
+  files (Ayush workstation) omit median/p95 — treat missing percentiles as
+  unavailable, not zero.
 - C8 `latency_ms_per_frame` in `metrics_*.json` is still filled separately when the
   team copies values from these JSON files.
+
+## Full-pipeline example (DINOv2 + GRU T8 on Manav CPU)
+
+```bash
+python -m smokesentry.encoder.latency --pipeline --device cpu --machine manav-cpu \
+  --pipeline-encoder dinov2s \
+  --encoder-checkpoint runs/encoder-dinov2s-frozen-s0-20261117/best.pt \
+  --temporal-run runs/temporal-gru-dinov2s-frozen-v1-T8-s0-20261123
+```

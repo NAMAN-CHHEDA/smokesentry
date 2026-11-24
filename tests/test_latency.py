@@ -58,17 +58,47 @@ def test_make_tile_batch_uses_tiling_constants():
     assert x2.shape == (2 * N_TILES, 3, TILE, TILE)
 
 
-def test_latency_stats_mean_std_min_max():
+def test_latency_stats_mean_std_min_max_median_p95():
     s = lat.latency_stats([10.0, 20.0, 30.0])
     assert s["mean_ms"] == pytest.approx(20.0)
     assert s["min_ms"] == 10.0 and s["max_ms"] == 30.0
     assert s["std_ms"] == pytest.approx(statistics_pstdev([10.0, 20.0, 30.0]))
+    assert s["median_ms"] == pytest.approx(20.0)
+    assert s["p95_ms"] == pytest.approx(lat.percentile_ms([10.0, 20.0, 30.0], 95.0))
+    assert s["median_model_forward_ms"] == s["median_ms"]
+    assert s["p95_model_forward_ms"] == s["p95_ms"]
+    assert s["mean_model_forward_ms"] == s["mean_ms"]
 
 
 def statistics_pstdev(xs: list[float]) -> float:
     import statistics
 
     return statistics.pstdev(xs)
+
+
+def test_percentile_ms_empty_and_single():
+    with pytest.raises(ValueError, match="timed_iterations"):
+        lat.percentile_ms([], 95.0)
+    with pytest.raises(ValueError, match="timed_iterations"):
+        lat.latency_stats([])
+    assert lat.percentile_ms([7.5], 0.0) == 7.5
+    assert lat.percentile_ms([7.5], 95.0) == 7.5
+    assert lat.percentile_ms([7.5], 100.0) == 7.5
+    single = lat.latency_stats([7.5])
+    assert single["median_ms"] == 7.5
+    assert single["p95_ms"] == 7.5
+    assert single["std_ms"] == 0.0
+
+
+def test_percentile_ms_deterministic():
+    xs = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0]
+    assert lat.percentile_ms(xs, 0.0) == 1.0
+    assert lat.percentile_ms(xs, 100.0) == 10.0
+    assert lat.percentile_ms(xs, 50.0) == 5.5
+    # p95 on 10 samples: rank = 0.95 * 9 = 8.55 → between 9 and 10
+    assert lat.percentile_ms(xs, 95.0) == pytest.approx(9.55)
+    with pytest.raises(ValueError, match=r"\[0, 100\]"):
+        lat.percentile_ms(xs, -1.0)
 
 
 def test_measure_forward_excludes_setup_and_no_grad():
@@ -139,6 +169,8 @@ def test_validate_latency_report_schema():
             "std_ms": 0.0,
             "min_ms": 1.0,
             "max_ms": 1.0,
+            "median_ms": 1.0,
+            "p95_ms": 1.0,
             "throughput_fps": 1000.0,
             "provenance": {"production": False, "smoke_test": True},
         }],
@@ -146,11 +178,60 @@ def test_validate_latency_report_schema():
                  "torch": "2", "cuda": None},
         seed=0,
     )
+    assert report["schema_version"] == 2
+    assert report["methodology"]["timing_unit"] == "model_forward_ms"
     lat.validate_latency_report(report)
     bad = dict(report)
     bad["benchmarks"] = []
     with pytest.raises(ValueError, match="non-empty"):
         lat.validate_latency_report(bad)
+
+
+def test_validate_accepts_legacy_schema_v1_without_percentiles():
+    """Ayush workstation JSON (schema v1) remains readable."""
+    report = {
+        "schema_version": 1,
+        "project": "smokesentry",
+        "commit": "deadbeef",
+        "timestamp_utc": "2026-11-24T00:00:00Z",
+        "seed": 0,
+        "machine": {"label": "ayush-ws-cuda"},
+        "methodology": {"included": "forward", "excluded": "load"},
+        "benchmarks": [{
+            "name": "mnv3l_encoder",
+            "kind": "encoder",
+            "architecture": "MobileNetV3-Large",
+            "device": "cuda",
+            "dtype": "float32",
+            "batch_size": 1,
+            "tiles": N_TILES,
+            "input_shape": [N_TILES, 3, TILE, TILE],
+            "warmup_iterations": 50,
+            "timed_iterations": 200,
+            "mean_ms": 9.63,
+            "std_ms": 0.99,
+            "min_ms": 8.5,
+            "max_ms": 11.6,
+            "throughput_fps": 100.0,
+            "provenance": {"production": True, "smoke_test": False},
+        }],
+    }
+    lat.validate_latency_report(report)
+
+
+def test_smoke_output_includes_median_p95(tmp_path: Path, monkeypatch):
+    monkeypatch.setattr(lat, "today_yyyymmdd", lambda: "20261124")
+    out = lat.main([
+        "--encoder", "mnv3l", "--smoke-test", "--device", "cpu",
+        "--runs-root", str(tmp_path), "--machine", "pct",
+        "--warmup", "1", "--timed", "5",
+    ])
+    row = json.loads(out.read_text(encoding="utf-8"))["benchmarks"][0]
+    assert row["provenance"]["production"] is False
+    assert row["median_ms"] >= 0.0 and row["p95_ms"] >= 0.0
+    assert row["min_ms"] <= row["median_ms"] <= row["max_ms"]
+    assert row["median_model_forward_ms"] == row["median_ms"]
+    assert row["p95_model_forward_ms"] == row["p95_ms"]
 
 
 def test_smoke_encoder_marks_non_production(tmp_path: Path, monkeypatch):
@@ -306,3 +387,8 @@ def test_no_gradient_tracking_on_benchmark_encoder():
     with torch.no_grad():
         y = enc(x)
     assert not y.requires_grad
+
+
+def test_machine_info_records_thread_count():
+    info = lat.machine_info("lab", torch.device("cpu"))
+    assert info["torch_threads"] == torch.get_num_threads() >= 1
