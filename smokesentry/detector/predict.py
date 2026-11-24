@@ -1,9 +1,15 @@
 """Detector predictions: C6 boxes plus a C5 baseline with p_smoke = max box confidence (MV-6).
 
-python -m smokesentry.detector.predict --weights runs/det-yolo11s-figlib-s0/weights/best.pt
-    --run runs/det-yolo11s-figlib-s0 --split val|test|check [--data-root DIR]
+python -m smokesentry.detector.predict --weights runs/det-yolo11s-dfire-s0/weights/best.pt
+    --run runs/det-yolo11s-dfire-s0 --split val|test|check [--data-root DIR]
+python -m smokesentry.detector.predict --smoke-test      # CPU check on 20 fake frames
 
 Frames are the processed 1040x1856 JPEGs, so boxes come out in processed-frame pixels.
+C6 keeps every smoke box with conf >= predict_conf (0.05); the operating threshold on p_smoke
+is chosen later on val only, by `run_eval --split val --tune-on-val` (task S-4).
+
+--smoke-test builds yolo11n from its yaml (random weights, no download), predicts on the first
+20 frames of the fake val split at imgsz 320 and writes both files to runs/det-smoke-test.
 """
 
 from __future__ import annotations
@@ -89,13 +95,12 @@ def detections_to_preds(c6: pd.DataFrame, run_id: str, seed: int) -> pd.DataFram
     })
 
 
-def predict_split(weights: str | Path, split: str, root: str | Path | None = None,
-                  conf: float = 0.05, imgsz: int = 1024, batch: int = 8) -> pd.DataFrame:
-    """Run the detector over every C1 frame of a split; returns C6 rows."""
+def predict_frames(weights: str | Path, frames: pd.DataFrame, root: str | Path | None = None,
+                   conf: float = 0.05, imgsz: int = 1024, batch: int = 8) -> pd.DataFrame:
+    """Run the detector over the given C1 rows; returns one C6 row per frame."""
     from ultralytics import YOLO  # heavy import, only when predicting
 
     model = YOLO(str(weights))
-    frames = load_frame_index(root, split)
     rows = []
     for i in range(0, len(frames), batch):
         chunk = frames.iloc[i:i + batch]
@@ -114,26 +119,57 @@ def predict_split(weights: str | Path, split: str, root: str | Path | None = Non
     return df
 
 
+def predict_split(weights: str | Path, split: str, root: str | Path | None = None,
+                  conf: float = 0.05, imgsz: int = 1024, batch: int = 8) -> pd.DataFrame:
+    """Run the detector over every C1 frame of a split; returns C6 rows."""
+    return predict_frames(weights, load_frame_index(root, split), root, conf, imgsz, batch)
+
+
+def write_outputs(c6: pd.DataFrame, frames: pd.DataFrame, run: Path, split: str,
+                  seed: int) -> tuple[Path, Path]:
+    """Write and validate C6 and the detector C5 (one row per frame in `frames`)."""
+    out6 = write_detections(c6, paths.detections_path(run, split))
+    preds = detections_to_preds(c6, run.name, seed)
+    validate_preds(preds, frames)
+    out5 = paths.preds_path(run, split)
+    out5.parent.mkdir(parents=True, exist_ok=True)
+    preds.to_parquet(out5, index=False)
+    validate_preds(pd.read_parquet(out5), frames)
+    return out6, out5
+
+
 def main(argv: list[str] | None = None) -> None:
     cfg = OmegaConf.load(paths.configs_dir() / "detector" / "figlib.yaml")
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--weights", type=Path, required=True)
-    ap.add_argument("--run", type=Path, required=True, help="runs/<det_run_id> output folder")
-    ap.add_argument("--split", required=True, choices=["val", "test", "check", "test2"])
+    ap.add_argument("--weights", type=Path, default=None)
+    ap.add_argument("--run", type=Path, default=None, help="runs/<det_run_id> output folder")
+    ap.add_argument("--split", default=None, choices=["val", "test", "check", "test2"])
     ap.add_argument("--data-root", type=Path, default=None)
-    ap.add_argument("--imgsz", type=int, default=int(cfg.imgsz))
+    ap.add_argument("--imgsz", type=int, default=None)
     ap.add_argument("--seed", type=int, default=int(cfg.seed))
+    ap.add_argument("--smoke-test", action="store_true",
+                    help="yolo11n from yaml on the first fake val frames (CPU, no download)")
     args = ap.parse_args(argv)
-    c6 = predict_split(args.weights, args.split, args.data_root, float(cfg.predict_conf),
-                       args.imgsz)
-    out6 = write_detections(c6, paths.detections_path(args.run, args.split))
-    preds = detections_to_preds(c6, args.run.name, args.seed)
-    frames = load_frame_index(args.data_root, args.split)
-    validate_preds(preds, frames)
-    out5 = paths.preds_path(args.run, args.split)
-    preds.to_parquet(out5, index=False)
-    validate_preds(pd.read_parquet(out5), frames)
+    if args.smoke_test:
+        st = cfg.smoke_test
+        root = args.data_root or paths.fake_root()
+        weights = args.weights or Path(str(st.model))
+        split = args.split or "val"
+        run = args.run or paths.run_dir("det-smoke-test")
+        imgsz = args.imgsz or int(st.imgsz)
+        frames = load_frame_index(root, split).iloc[: int(st.n_images)]
+    else:
+        missing = [n for n in ("weights", "run", "split") if getattr(args, n) is None]
+        if missing:
+            ap.error("required without --smoke-test: " + ", ".join(f"--{m}" for m in missing))
+        root, weights, split, run = args.data_root, args.weights, args.split, args.run
+        imgsz = args.imgsz or int(cfg.imgsz)
+        frames = load_frame_index(root, split)
+    c6 = predict_frames(weights, frames, root, float(cfg.predict_conf), imgsz)
+    out6, out5 = write_outputs(c6, frames, run, split, args.seed)
+    n_boxes = int(c6["boxes"].map(len).sum())
+    print(f"{len(c6)} frames, {n_boxes} smoke boxes >= {float(cfg.predict_conf)}")
     print(f"wrote {out6} and {out5}")
 
 

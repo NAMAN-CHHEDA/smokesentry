@@ -12,6 +12,7 @@ import pandas as pd
 from smokesentry.data.tiling import IMG_H, IMG_W
 
 POINTING_COLUMNS = ["fire_id", "offset_s", "method", "hit"]
+BASELINE_COLUMNS = ["fire_id", "offset_s", "box_share"]
 
 
 def heatmap_peak(heat: np.ndarray) -> tuple[int, int]:
@@ -46,4 +47,12 @@ def write_pointing_csv(rows: list[dict], run: str | Path) -> Path:
     out = Path(run) / "pointing.csv"
     out.parent.mkdir(parents=True, exist_ok=True)
     pd.DataFrame(rows, columns=POINTING_COLUMNS).to_csv(out, index=False)
+    return out
+
+
+def write_baseline_csv(rows: list[dict], run: str | Path) -> Path:
+    """runs/{xai_run_id}/pointing_baseline.csv: fire_id, offset_s, box_share (random hit chance)."""
+    out = Path(run) / "pointing_baseline.csv"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    pd.DataFrame(rows, columns=BASELINE_COLUMNS).to_csv(out, index=False)
     return out
