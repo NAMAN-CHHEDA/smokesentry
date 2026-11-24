@@ -1,0 +1,85 @@
+{
+  "benchmarks": [
+    {
+      "architecture": "encoder=dinov2s+temporal=gru+T=8+aggregator=transformer",
+      "batch_size": 1,
+      "device": "cpu",
+      "dtype": "float32",
+      "input_shape": {
+        "dt": [
+          1,
+          8
+        ],
+        "tiles": [
+          45,
+          3,
+          224,
+          224
+        ]
+      },
+      "kind": "pipeline",
+      "max_model_forward_ms": 8548.909999983152,
+      "max_ms": 8548.909999983152,
+      "mean_model_forward_ms": 1295.5315097756102,
+      "mean_ms": 1295.5315097756102,
+      "median_model_forward_ms": 1183.05383301049,
+      "median_ms": 1183.05383301049,
+      "min_model_forward_ms": 1127.87191697862,
+      "min_ms": 1127.87191697862,
+      "name": "full_pipeline",
+      "p95_model_forward_ms": 1475.7983857620263,
+      "p95_ms": 1475.7983857620263,
+      "provenance": {
+        "encoder": {
+          "backbone_run": null,
+          "build_name": "dinov2s-frozen",
+          "checkpoint": "runs/encoder-dinov2s-frozen-s0-20261117/best.pt",
+          "pretrained": true,
+          "production": true,
+          "smoke_test": false
+        },
+        "note": "encoder + loaded temporal checkpoint",
+        "production": true,
+        "smoke_test": false,
+        "temporal_config": "gru",
+        "temporal_run": "runs/temporal-gru-dinov2s-frozen-v1-T8-s0-20261123"
+      },
+      "std_model_forward_ms": 681.4931828526483,
+      "std_ms": 681.4931828526483,
+      "temporal_T": 8,
+      "throughput_fps": 0.771883966120749,
+      "tiles": 45,
+      "timed_iterations": 200,
+      "warmup_iterations": 50
+    }
+  ],
+  "commit": "5278a0d63d847da82021765b3bfc92d4a9ab8206",
+  "machine": {
+    "cuda": null,
+    "hostname": "MacBookPro.attlocal.net",
+    "label": "manav-cpu",
+    "platform": "macOS-27.0.1-arm64-arm-64bit",
+    "python": "3.12.2",
+    "torch": "2.15.0"
+  },
+  "methodology": {
+    "excluded": "weight download; model construction; checkpoint I/O; filesystem reads; warm-up iterations; logging; JSON serialization",
+    "included": "forward pass only (eval, no_grad); CUDA synchronize around each timed iteration; all *_ms / *_model_forward_ms fields are model-forward milliseconds",
+    "notes": "median_ms and p95_ms are computed only over timed forward iterations; warm-up, construction, checkpoint I/O and JSON write are excluded. Schema v1 files omit median/p95; readers should treat missing percentiles as unavailable, not zero.",
+    "tile_px": 224,
+    "tiles_per_frame": 45,
+    "timing_fields": {
+      "max_ms": "max model-forward ms",
+      "mean_ms": "mean model-forward ms (alias mean_model_forward_ms)",
+      "median_ms": "median model-forward ms (alias median_model_forward_ms)",
+      "min_ms": "min model-forward ms",
+      "p95_ms": "95th-percentile model-forward ms (alias p95_model_forward_ms)",
+      "std_ms": "population std of model-forward ms"
+    },
+    "timing_unit": "model_forward_ms"
+  },
+  "project": "smokesentry",
+  "schema_version": 2,
+  "seed": 0,
+  "timestamp_utc": "2026-11-24T10:54:14Z"
+}

@@ -21,12 +21,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import platform
 import socket
 import statistics
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -35,19 +36,31 @@ import torch.nn as nn
 from omegaconf import OmegaConf
 
 from smokesentry.data.tiling import N_TILES, TILE
-from smokesentry.encoder.models import TileClassifier, build_encoder
+from smokesentry.encoder.models import DINO_ENCODER_NAMES, TileClassifier, build_encoder
 from smokesentry.paths import configs_dir, runs_dir
 from smokesentry.temporal.models import build_head
 from smokesentry.utils import get_git_commit, now_utc_iso, seed_everything, today_yyyymmdd
 
-SCHEMA_VERSION = 1
+# v1: mean/std/min/max only (Ayush workstation files). v2: also median/p95.
+SCHEMA_VERSION = 2
+SUPPORTED_SCHEMA_VERSIONS = frozenset({1, 2})
 ENCODER_CLI_CHOICES = ("mnv3l", "dinov2s")
 INCLUDED = (
-    "forward pass only (eval, no_grad); CUDA synchronize around each timed iteration"
+    "forward pass only (eval, no_grad); CUDA synchronize around each timed iteration; "
+    "all *_ms / *_model_forward_ms fields are model-forward milliseconds"
 )
 EXCLUDED = (
     "weight download; model construction; checkpoint I/O; filesystem reads; "
     "warm-up iterations; logging; JSON serialization"
+)
+# Core timing keys written for every new (schema v2) benchmark row.
+MODEL_FORWARD_MS_KEYS = (
+    "mean_ms",
+    "std_ms",
+    "min_ms",
+    "max_ms",
+    "median_ms",
+    "p95_ms",
 )
 
 
@@ -94,15 +107,57 @@ def make_tile_batch(
     return torch.randn(batch_size * N_TILES, 3, TILE, TILE, device=device, dtype=dtype)
 
 
-def latency_stats(times_ms: list[float]) -> dict[str, float]:
-    """mean / std / min / max in milliseconds from timed iteration samples."""
+def percentile_ms(times_ms: Sequence[float], p: float) -> float:
+    """Inclusive linear percentile of model-forward samples; ``p`` in ``[0, 100]``.
+
+    ``n == 1`` returns that sample for any ``p``. Empty input raises ``ValueError``.
+    """
     if not times_ms:
         raise ValueError("timed_iterations must be >= 1")
+    if p < 0.0 or p > 100.0:
+        raise ValueError(f"percentile p must be in [0, 100], got {p}")
+    xs = sorted(float(x) for x in times_ms)
+    n = len(xs)
+    if n == 1:
+        return xs[0]
+    rank = (p / 100.0) * (n - 1)
+    lo = int(math.floor(rank))
+    hi = int(math.ceil(rank))
+    if lo == hi:
+        return xs[lo]
+    weight = rank - lo
+    return xs[lo] * (1.0 - weight) + xs[hi] * weight
+
+
+def latency_stats(times_ms: list[float]) -> dict[str, float]:
+    """Model-forward timing summary in milliseconds from timed iteration samples.
+
+    Keys ``mean_ms`` / ``median_ms`` / ``p95_ms`` / … are the short names kept for
+    schema compatibility. Matching ``*_model_forward_ms`` aliases are also written so
+    readers can see that every field is forward-pass only (not load/build/I/O).
+    """
+    if not times_ms:
+        raise ValueError("timed_iterations must be >= 1")
+    mean = float(statistics.fmean(times_ms))
+    std = float(statistics.pstdev(times_ms)) if len(times_ms) > 1 else 0.0
+    minimum = float(min(times_ms))
+    maximum = float(max(times_ms))
+    median = float(statistics.median(times_ms))
+    p95 = percentile_ms(times_ms, 95.0)
     return {
-        "mean_ms": float(statistics.fmean(times_ms)),
-        "std_ms": float(statistics.pstdev(times_ms)) if len(times_ms) > 1 else 0.0,
-        "min_ms": float(min(times_ms)),
-        "max_ms": float(max(times_ms)),
+        "mean_ms": mean,
+        "std_ms": std,
+        "min_ms": minimum,
+        "max_ms": maximum,
+        "median_ms": median,
+        "p95_ms": p95,
+        # Explicit aliases (same values); describe model-forward inference only.
+        "mean_model_forward_ms": mean,
+        "std_model_forward_ms": std,
+        "min_model_forward_ms": minimum,
+        "max_model_forward_ms": maximum,
+        "median_model_forward_ms": median,
+        "p95_model_forward_ms": p95,
     }
 
 
@@ -183,14 +238,32 @@ def build_encoder_for_benchmark(
     }
 
     if checkpoint is not None:
-        # Architecture rebuilt without download; weights come from the checkpoint.
-        clf = TileClassifier(build_encoder(build_name, pretrained=False))
+        # Rebuild architecture, then load weights. MobileNet is shape-identical with
+        # or without ImageNet init. Production DINOv2 needs the real hub backbone;
+        # pretrained=False would build the offline stub and reject the checkpoint.
+        need_hub = (not smoke_test) and build_name in DINO_ENCODER_NAMES
+        try:
+            clf = TileClassifier(build_encoder(build_name, pretrained=need_hub))
+        except Exception as exc:
+            if need_hub:
+                raise LatencyError(
+                    "Production DINOv2 checkpoint reload requires "
+                    "facebookresearch/dinov2 via torch.hub (or a smoke/offline run). "
+                    f"Underlying error: {exc}"
+                ) from exc
+            raise
+        if need_hub and _is_offline_dino(clf.encoder):
+            raise LatencyError(
+                "Production DINOv2 checkpoint reload refused the offline stub. "
+                "Install hub weights or use --smoke-test for architecture-only checks."
+            )
         ckpt = torch.load(checkpoint, map_location="cpu", weights_only=False)
         state = ckpt["state_dict"] if isinstance(ckpt, dict) and "state_dict" in ckpt else ckpt
         clf.load_state_dict(state)
         encoder = clf.encoder
         provenance["checkpoint"] = str(checkpoint)
         provenance["production"] = not smoke_test
+        provenance["pretrained"] = need_hub
     else:
         try:
             encoder = build_encoder(build_name, pretrained=pretrained)
@@ -373,27 +446,48 @@ def resolve_output_path(
 
 
 def validate_latency_report(report: dict[str, Any]) -> None:
-    """Raise ``ValueError`` if the latency JSON is missing required keys/types."""
+    """Raise ``ValueError`` if the latency JSON is missing required keys/types.
+
+    Schema v1 (legacy Ayush files) requires mean/std/min/max only. Schema v2 also
+    requires ``median_ms`` and ``p95_ms`` (model-forward percentiles).
+    """
     for key in ("schema_version", "project", "commit", "timestamp_utc", "machine",
                 "methodology", "benchmarks"):
         if key not in report:
             raise ValueError(f"latency report missing {key!r}")
-    if int(report["schema_version"]) != SCHEMA_VERSION:
+    version = int(report["schema_version"])
+    if version not in SUPPORTED_SCHEMA_VERSIONS:
         raise ValueError(f"unsupported schema_version {report['schema_version']}")
     if report["project"] != "smokesentry":
         raise ValueError("project must be 'smokesentry'")
     if not isinstance(report["benchmarks"], list) or not report["benchmarks"]:
         raise ValueError("benchmarks must be a non-empty list")
+    required = [
+        "name", "kind", "architecture", "device", "dtype", "batch_size", "tiles",
+        "input_shape", "warmup_iterations", "timed_iterations",
+        "mean_ms", "std_ms", "min_ms", "max_ms", "throughput_fps", "provenance",
+    ]
+    if version >= 2:
+        required.extend(["median_ms", "p95_ms"])
     for i, row in enumerate(report["benchmarks"]):
-        for key in (
-            "name", "kind", "architecture", "device", "dtype", "batch_size", "tiles",
-            "input_shape", "warmup_iterations", "timed_iterations",
-            "mean_ms", "std_ms", "min_ms", "max_ms", "throughput_fps", "provenance",
-        ):
+        for key in required:
             if key not in row:
                 raise ValueError(f"benchmark[{i}] missing {key!r}")
         if row["tiles"] != N_TILES:
             raise ValueError(f"benchmark[{i}] tiles must be {N_TILES}")
+        for key in ("mean_ms", "std_ms", "min_ms", "max_ms"):
+            if float(row[key]) < 0:
+                raise ValueError(f"benchmark[{i}].{key} must be nonnegative")
+        if version >= 2:
+            for key in ("median_ms", "p95_ms"):
+                if float(row[key]) < 0:
+                    raise ValueError(f"benchmark[{i}].{key} must be nonnegative")
+            if float(row["min_ms"]) - 1e-9 > float(row["median_ms"]):
+                raise ValueError(f"benchmark[{i}] median_ms < min_ms")
+            if float(row["median_ms"]) - 1e-9 > float(row["max_ms"]):
+                raise ValueError(f"benchmark[{i}] median_ms > max_ms")
+            if float(row["p95_ms"]) - 1e-9 > float(row["max_ms"]) + 1e-6:
+                raise ValueError(f"benchmark[{i}] p95_ms > max_ms")
         prov = row["provenance"]
         if "production" not in prov:
             raise ValueError(f"benchmark[{i}].provenance.production required")
@@ -524,6 +618,21 @@ def build_report(
             "excluded": EXCLUDED,
             "tiles_per_frame": N_TILES,
             "tile_px": TILE,
+            "timing_unit": "model_forward_ms",
+            "timing_fields": {
+                "mean_ms": "mean model-forward ms (alias mean_model_forward_ms)",
+                "std_ms": "population std of model-forward ms",
+                "min_ms": "min model-forward ms",
+                "max_ms": "max model-forward ms",
+                "median_ms": "median model-forward ms (alias median_model_forward_ms)",
+                "p95_ms": "95th-percentile model-forward ms (alias p95_model_forward_ms)",
+            },
+            "notes": (
+                "median_ms and p95_ms are computed only over timed forward iterations; "
+                "warm-up, construction, checkpoint I/O and JSON write are excluded. "
+                "Schema v1 files omit median/p95; readers should treat missing "
+                "percentiles as unavailable, not zero."
+            ),
         },
         "benchmarks": benchmarks,
     }
@@ -631,9 +740,14 @@ def main(argv: list[str] | None = None) -> Path:
         )
     write_report(report, out)
     prod = row["provenance"].get("production")
+    med = row.get("median_ms")
+    p95 = row.get("p95_ms")
+    extra = ""
+    if med is not None and p95 is not None:
+        extra = f" median={med:.3f} p95={p95:.3f}"
     print(
-        f"wrote {out}: {row['name']} mean={row['mean_ms']:.3f} ms "
-        f"({row['device']}, production={prod})"
+        f"wrote {out}: {row['name']} mean={row['mean_ms']:.3f} ms{extra} "
+        f"(model-forward; {row['device']}, production={prod})"
     )
     return out
 
