@@ -1,0 +1,21 @@
+# N-4 / N-7: paired ablation analysis and the main report tables (owner: Naman).
+# Read by smokesentry/eval/ablations.py. Labels are the run-id group minus "temporal-" and the
+# encoder id, e.g. temporal-gru-dinov2s-frozen-v1-T8-max-s0-... -> "gru-T8-max".
+encoder_id: dinov2s-frozen-v1
+single_frame_run: encoder-dinov2s-frozen-s0-20261117   # the single-frame comparison for the bootstrap
+collapse_min_val_auc: 0.70      # same flag as configs/eval_n3.yaml: val ROC-AUC below it = collapsed
+
+# Seed-matched pairs (same seed in reference and variant). E3 and E4 are defined in configs/sweep.yaml.
+pairs:
+  - {name: "E3 CfC without timespans", reference: cfc-T8, variant: cfc-T8-nots}
+  - {name: "E3 LSTM without the dt feature", reference: lstm-T8, variant: lstm-T8-nodt}
+  - {name: "E4 mean aggregator", reference: gru-T8, variant: gru-T8-mean}
+  - {name: "E4 max aggregator", reference: gru-T8, variant: gru-T8-max}
+
+# Configurations compared with the single-frame run by a bootstrap over fires (healthy seeds only).
+vs_single_frame: [gru-T8-max, gru-T8, lstm-T8, lstm-T4, gru-T4, none-T1]
+bootstrap: {n: 2000, seed: 0, ci: 95}
+
+# Rows of the main results table, in order, after the single-frame run and the detector.
+main_configs: [none-T1, gru-T8-max, gru-T8, lstm-T8, lstm-T4, gru-T4, gru-T2, lstm-T2, cfc-T2, cfc-T8]
+detector_run: det-yolo11s-dfire-figlib-s0-20261116
