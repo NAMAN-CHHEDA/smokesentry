@@ -49,7 +49,7 @@ Shared interface contracts (file formats, shapes, validators) are enforced in co
 | Detector (YOLO11s), Grad-CAM and Grad-CAM++ | Done; real runs | Mansi |
 | Evaluation harness, replay web app | Done, tested; demo on real files | Ayush |
 | Latency harness | Done; GPU and CPU numbers on one workstation | Manav, Ayush |
-| Cloud tags (121 fires) | Done (Claude-assisted); agreement check pending | Mansi, Naman |
+| Cloud tags (121 fires) | Done (Claude-assisted); second-tagger check done on 20 fires (kappa 0.667) | Mansi, Naman |
 | Reproducibility (fresh clone, real artifact rescore) | Done | Manav |
 
 ### 2.2 Data
@@ -239,7 +239,7 @@ Naman's rescore of the same quantity for the main models (healthy runs, mean ± 
 | LSTM T8 | 0.255 ± 0.041 | 0.179 ± 0.012 | 0.115 ± 0.027 | 0.080 ± 0.007 |
 | Detector | 0.235 | 0.264 | 0.192 | 0.213 |
 
-The numbers stay provisional until an independent second tagger labels 20 fires **[TODO Naman: 20 tags, then percent agreement and Cohen's kappa; two of the 20 fires were exposed, see the note in `CONTEXT.md`]**.
+**Second-tagger check.** Naman, who had not seen the other tags, labelled 20 fires drawn at random (seed 255) from the same contact sheets with the same rule. The two taggers agree on 17 of 20 fires (85.0%), Cohen's kappa 0.667 (substantial agreement by the usual scale, but with only 20 fires the interval is wide). Two of the 20 fires had their first-tagger tags shown to the second tagger by mistake while the file was being checked; without them, 15 of 18 agree (83.3%), kappa 0.649. All three disagreements go the same way: the human tagger marked the fire cloudy and the first tagger clear, on fires with only high, thin or streaky cloud (`20180614_Bridle_hp-n-mobo-c`, `20190728_FIRE_sp-n-mobo-c`, `20200812_LakeFire_dwpgm-n-mobo-c`). The first tagger applies the rule "thin high cloud alone counts as clear" more strictly, so the cloudy set is, if anything, conservative: the cloudy-to-clear ratios above are not inflated by over-tagging. The tags remain a small, model-assisted label set and the cloud numbers are still best read as indicative.
 
 ### 3.9 Speed
 
@@ -285,7 +285,7 @@ point fixed on validation.
 
 | Task | Owner | Due (proposed) |
 |---|---|---|
-| Independent 20-fire cloud tags, then agreement and kappa | Naman | Nov 25 |
+| ~~Independent 20-fire cloud tags, then agreement and kappa~~ (done Nov 24: 85.0% agreement, kappa 0.667) | Naman | Done |
 | Rescored runs and the N-3, N-4, N-7 tables uploaded to the team Drive | Ayush (upload), Naman | Nov 25 |
 | Laptop CPU latency rerun with fixed threads | Manav | Nov 25 |
 | Unpack the Grad-CAM zips for the demo; rehearse | Ayush, Mansi | Nov 28 |
