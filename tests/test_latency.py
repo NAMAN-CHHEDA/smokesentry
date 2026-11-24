@@ -8,10 +8,13 @@ from pathlib import Path
 import pytest
 import torch
 import torch.nn as nn
+from omegaconf import OmegaConf
 
 from smokesentry.data.tiling import N_TILES, TILE
 from smokesentry.encoder import latency as lat
 from smokesentry.encoder.models import MobileNetV3Tile, build_encoder
+from smokesentry.paths import configs_dir
+from smokesentry.temporal.models import build_head
 from smokesentry.utils import seed_everything
 
 
@@ -222,6 +225,56 @@ def test_pipeline_smoke_writes_schema(tmp_path: Path, monkeypatch):
     assert row["provenance"]["production"] is False
     assert "smoke-test" in (row["provenance"].get("note") or "")
     assert row["temporal_T"] == 1
+    # Default smoke temporal yaml is none (T=1); label must match the head that ran.
+    assert row["provenance"]["temporal_config"] == "none"
+    assert "temporal=none" in row["architecture"]
+
+
+def test_encoder_only_has_no_temporal_head_label(tmp_path: Path, monkeypatch):
+    monkeypatch.setattr(lat, "today_yyyymmdd", lambda: "20261122")
+    out = lat.main([
+        "--encoder", "mnv3l", "--smoke-test", "--device", "cpu",
+        "--runs-root", str(tmp_path), "--machine", "enconly",
+        "--warmup", "1", "--timed", "2",
+    ])
+    row = json.loads(out.read_text(encoding="utf-8"))["benchmarks"][0]
+    assert row["kind"] == "encoder"
+    assert "temporal=" not in row["architecture"]
+    assert "temporal_config" not in row["provenance"]
+
+
+def test_pipeline_gru_temporal_run_label_is_gru_not_none(tmp_path: Path):
+    """A timed GRU head must not be serialized as temporal=none (latency.yaml default)."""
+    tcfg = OmegaConf.load(configs_dir() / "temporal" / "base.yaml")
+    tcfg = OmegaConf.merge(
+        tcfg,
+        OmegaConf.load(configs_dir() / "temporal" / "gru.yaml"),
+        OmegaConf.create({"D": 960, "encoder_id": "fake", "run_id": "t", "seed": 0}),
+    )
+    assert str(tcfg.temporal) == "gru"
+    run = tmp_path / "temporal-gru-mnv3l-T4-s0-20261123"
+    run.mkdir()
+    OmegaConf.save(tcfg, run / "config.yaml")
+    head = build_head(tcfg, 960)
+    torch.save({"state_dict": head.state_dict()}, run / "best.pt")
+
+    cfg = lat.load_latency_config()
+    assert str(cfg.temporal_config) == "none"  # yaml default must not leak into output
+    pipe, prov = lat.build_pipeline_for_benchmark(
+        cfg=cfg, smoke_test=True, encoder_cli="mnv3l",
+        encoder_checkpoint=None, temporal_run=run,
+        device=torch.device("cpu"),
+    )
+    assert prov["temporal_config"] == "gru"
+    assert prov["temporal_config"] != "none"
+    row = lat.run_pipeline_benchmark(
+        device=torch.device("cpu"), cfg=cfg, smoke_test=True,
+        encoder_cli="mnv3l", encoder_checkpoint=None, temporal_run=run,
+    )
+    assert row["provenance"]["temporal_config"] == "gru"
+    assert "temporal=gru" in row["architecture"]
+    assert "temporal=none" not in row["architecture"]
+    assert pipe.T == int(tcfg.T)
 
 
 def test_cuda_device_missing_raises(monkeypatch):
