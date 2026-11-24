@@ -387,3 +387,8 @@ def test_no_gradient_tracking_on_benchmark_encoder():
     with torch.no_grad():
         y = enc(x)
     assert not y.requires_grad
+
+
+def test_machine_info_records_thread_count():
+    info = lat.machine_info("lab", torch.device("cpu"))
+    assert info["torch_threads"] == torch.get_num_threads() >= 1

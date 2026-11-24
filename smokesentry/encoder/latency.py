@@ -409,6 +409,7 @@ def machine_info(label: str | None, device: torch.device) -> dict[str, Any]:
         "platform": platform.platform(),
         "python": sys.version.split()[0],
         "torch": torch.__version__,
+        "torch_threads": torch.get_num_threads(),
         "cuda": cuda_name,
     }
 
