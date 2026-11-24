@@ -21,7 +21,7 @@ typed literally on macOS 27.0.1 with Python 3.12.2 (satisfies `requires-python >
 | `ruff check .` | PASS |
 | `pytest -q` | PASS — 255 passed |
 | `python scripts/smoke_test.py` (steps a–j) | PASS — ~497 s wall; all steps passed |
-| Real Drive / GPU checkpoint reproduction | **not run** — no shared Drive mount on this machine |
+| Real artifact reproduction (MobileNetV3 `encoder-mnv3l-s0-20261116`, CPU) | PASS — `run_eval` val and test rescore bit-matched Ayush's `metrics_val.json` / `metrics_test.json`; see the M-7 row in CONTEXT.md. DINOv2 not re-run |
 
 Also verified: `scripts/run_e1.py --smoke-test --dry-run` prints nine `*-e1` jobs and writes no
 artifacts; `python -m smokesentry.encoder.latency --smoke-test` writes a non-production JSON.

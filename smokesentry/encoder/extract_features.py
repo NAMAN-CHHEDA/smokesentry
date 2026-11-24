@@ -30,21 +30,53 @@ from smokesentry.data.build_index import load_frame_index
 from smokesentry.data.datasets import load_frame, normalize_tiles
 from smokesentry.data.tile_labels import load_tile_labels
 from smokesentry.data.tiling import N_TILES, TILE, frame_to_tiles
-from smokesentry.encoder.models import TileClassifier, build_encoder
+from smokesentry.encoder.models import DINO_ENCODER_NAMES, TileClassifier, build_encoder
 from smokesentry.utils import get_git_commit, now_utc_iso
 
 ARCH = {"mnv3l": "mobilenet_v3_large", "dinov2s-frozen": "dinov2_vits14",
         "dinov2s-ft4": "dinov2_vits14"}
 
 
+def encoder_pretrained_for_reload(cfg) -> bool:
+    """Choose ``pretrained=`` when rebuilding an encoder before ``load_state_dict``.
+
+    MobileNetV3's architecture is the same with or without ImageNet weights, so reload
+    keeps ``pretrained=False`` (checkpoint supplies the weights; no download).
+
+    DINOv2's ``pretrained=False`` path is the offline stub, which is **not**
+    state-dict-compatible with a production hub ``dinov2_vits14`` checkpoint. Production
+    DINOv2 runs (``name`` in ``DINO_ENCODER_NAMES`` and ``pretrained`` not false) therefore
+    request ``pretrained=True`` so torch.hub builds the real backbone, then the checkpoint
+    overwrites the weights. Explicit smoke / ``pretrained=false`` configs keep the stub.
+    """
+    if bool(cfg.get("smoke_test")):
+        return False
+    if "pretrained" in cfg and not bool(cfg.get("pretrained")):
+        return False
+    return str(cfg.name) in DINO_ENCODER_NAMES
+
+
 def load_encoder_run(run: str | Path, device: torch.device | str = "cpu") -> tuple:
     """(TileClassifier in eval mode, config) from runs/{run_id}/best.pt + config.yaml.
 
-    The architecture is rebuilt without pretrained weights; the checkpoint supplies them.
+    Rebuilds the architecture, then loads the checkpoint. See
+    ``encoder_pretrained_for_reload`` for the DINOv2 vs MobileNetV3 ``pretrained`` choice.
     """
     run = Path(run)
     cfg = OmegaConf.load(run / "config.yaml")
-    clf = TileClassifier(build_encoder(cfg.name, pretrained=False))
+    pretrained = encoder_pretrained_for_reload(cfg)
+    try:
+        clf = TileClassifier(build_encoder(str(cfg.name), pretrained=pretrained))
+    except Exception as exc:
+        if pretrained and str(cfg.name) in DINO_ENCODER_NAMES:
+            raise RuntimeError(
+                f"Failed to build the real DINOv2 backbone for run {run} "
+                f"(config name={cfg.name!r}, pretrained=True). Production DINOv2 "
+                "checkpoints cannot be loaded onto the offline stub. Install "
+                "torch.hub facebookresearch/dinov2 weights or use a smoke/offline run. "
+                f"Underlying error: {exc}"
+            ) from exc
+        raise
     ckpt = torch.load(run / "best.pt", map_location=device, weights_only=False)
     clf.load_state_dict(ckpt["state_dict"])
     return clf.to(device).eval(), cfg
