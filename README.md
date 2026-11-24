@@ -63,8 +63,10 @@ python scripts/make_fake_data.py
 
 # temporal head on cached fake features -> runs/temporal-cfc-fake-mnv3l-T4-s0-<date>/
 python -m smokesentry.temporal.train --data-root "$FAKE" encoder_id=fake-mnv3l temporal=cfc T=4 --smoke-test
+python -m smokesentry.temporal.predict --data-root "$FAKE" --run runs/<run_id> --split val
+python -m smokesentry.eval.run_eval    --data-root "$FAKE" --run runs/<run_id> --split val --tune-on-val
 python -m smokesentry.temporal.predict --data-root "$FAKE" --run runs/<run_id> --split test
-python -m smokesentry.eval.run_eval    --data-root "$FAKE" --run runs/<run_id> --split test
+python -m smokesentry.eval.run_eval    --data-root "$FAKE" --run runs/<run_id> --split test --tune-on-val
 
 # ablations need run_tag=..., or they overwrite the main run with the same temporal/T/seed
 python -m smokesentry.temporal.train --data-root "$FAKE" encoder_id=fake-mnv3l temporal=cfc T=4 cfc_timespans=false run_tag=nots --smoke-test
@@ -78,6 +80,10 @@ python -m smokesentry.app.server --data-root "$FAKE" --runs-root "$FAKE/runs"   
 ```
 
 Report tables (mean ± std over seeds): `python -m smokesentry.eval.report_tables --split test`.
+
+Held-out scoring (`test`): pass `--tune-on-val` so the frame threshold and alarm (theta, k)
+are re-derived from `preds_val.parquet` only (never from test). Without it, `run_eval` uses the
+`configs/eval.yaml` defaults.
 
 ## Real-data pipeline (order of work)
 
@@ -96,6 +102,27 @@ Report tables (mean ± std over seeds): `python -m smokesentry.eval.report_table
 | Heatmaps | `python -m smokesentry.explain.gradcam --encoder-run runs/<enc> --split check` | C7 |
 
 Tile labels and FIgLib boxes are blocked on task D-0. See [docs/data_notes.md](docs/data_notes.md).
+
+## Real-fire replay
+
+Restore the processed frames and `index/frames.parquet` under `SMOKESENTRY_DATA`, and
+restore the selected run under `runs/<run_id>/`. The viewer needs `preds_test.parquet`
+for a test fire and reads alarm defaults from that run's `metrics_val.json`.
+Test-split demo fires (picked by eye before any model output, H14): `20190930_FIRE_om-s-mobo-c`
+(developing plume), `20180827_Holyflareup_sp-e-mobo-c` (low cloud before ignition),
+`20190716_Riverfire_rm-w-mobo-c` (missing frames / 120 s gaps).
+
+```bash
+python -m smokesentry.app.server --port 8000
+# open http://127.0.0.1:8000, select test, a run, and a fire, then replay
+```
+
+The timeline uses the available timestamps, including missing-frame gaps. The tile grid
+uses the 45 scores stored in C5. To show boxes, restore `detections_test.parquet` and
+select its detector run; heatmaps need `heatmaps/<fire_id>/<offset_s>.png` in an
+explanation run. Missing optional overlays are returned as empty boxes or no heatmap.
+Switching prediction runs reloads that run's validation alarm settings. Manual alarm
+overrides affect the viewer only. Replay reads saved files and does not require a GPU.
 
 ## Folder map
 
