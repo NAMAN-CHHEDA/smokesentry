@@ -20,7 +20,7 @@ next commit replaces it with the real short sha (a commit cannot contain its own
 - PR #18 (M-5, `python -m smokesentry.encoder.latency`) is merged into main (merge commit `adfa0c7`, 2026-11-22): inference-only latency benchmarks writing `runs/latency_{machine}_{yyyymmdd}.json`. No production CPU or GPU numbers exist yet; the numbers measure the model forward only (no tiling or image decode). Commands: `scripts/run_latency.md` (Next steps 6).
 - PR #15 is merged into main (merge commit `3bcd426`, 2026-11-22): `test_run_e2` no longer depends on the date.
 - PR #13 is merged into main (merge commit `f819674`, 2026-11-22): `scripts/run_e2.py` (N-2) plans and runs the E2/E3/E4 temporal sweeps on val and writes `runs/sweep_manifest.csv` (`--dry-run` first); the N-6 collapse fallbacks are config flags, all off by default (`scripts/run_fallbacks.md`). Ayush: this unblocks A-7 (commands in Next steps 9).
-- PR #28 (`7732961`, merge record) and #29 (`5cc4e98`, N-3 tool) are merged. PR #19 (`be7cd41`), #20 (`cccaccd`, S-4/S-5/S-6 code), #22 (`5689282`, replay app), #23 (`0445d05`, Ayush's results record), #25 (`80bd814`, DINOv2 Grad-CAM loader and S-5 results), #26 (`219559b`, DINOv2 reload + latency label), #27 (`d2e7090`, M-2), #24 (`10050a1`, M-7) and #21 (`708f51a`, Colab guide + references) are merged into main (2026-11-23/24); ruff clean, `pytest -q` 281 passed on the #26 merge. The DINOv2 reload fix (#26) is not yet confirmed on the real checkpoint (Ayush). The references in `docs/references.md` are approved for format only: nobody has checked their metadata or each review paragraph against its paper.
+- PR #28 (`7732961`, merge record), #29 (`5cc4e98`, N-3 tool), #31 (`a31098c`, N-3 collapse guard) and #32 (`5278a0d`, N-4/N-7 tool) are merged. PR #19 (`be7cd41`), #20 (`cccaccd`, S-4/S-5/S-6 code), #22 (`5689282`, replay app), #23 (`0445d05`, Ayush's results record), #25 (`80bd814`, DINOv2 Grad-CAM loader and S-5 results), #26 (`219559b`, DINOv2 reload + latency label), #27 (`d2e7090`, M-2), #24 (`10050a1`, M-7) and #21 (`708f51a`, Colab guide + references) are merged into main (2026-11-23/24); ruff clean, `pytest -q` 281 passed on the #26 merge. The DINOv2 reload fix (#26) is not yet confirmed on the real checkpoint (Ayush). The references in `docs/references.md` are approved for format only: nobody has checked their metadata or each review paragraph against its paper.
 - Open: masks are not public (encoder is MIL); design doc in the repo is still v1.0 (the v1.1 file has not been committed, so the v1.1 sync is waiting).
 
 ## Deadlines
@@ -60,6 +60,7 @@ D-Fire detector (`runs/det-yolo11s-dfire-s0/smokesentry_meta.json`, key `val_tes
 ## Decisions log
 | Date | Decision | Why |
 |---|---|---|
+| 2026-11-24 | N-5: continue the temporal study; do not switch to the negative-result report. The report states the negative parts plainly: MobileNetV3 collapsed, CfC unstable and not better than GRU/LSTM, small and uncertain gains, a val-to-test drop | The frozen DINOv2 encoder passes the working bar on val (AP 0.876, F1 0.765 against 0.670 always-positive) and a window of 8 frames adds about +0.033 test AP over it (95% CI over the 57 test fires +0.004 to +0.059) and halves the alarm delay at the same val false-alarm budget (3.5 against 6.7 min on test). Full memo in FOR THE REPORT (Naman) |
 | 2026-11-24 | N-3 headline operating point = the val-chosen (theta, k) under the baseline FA cap (the design-doc rule: lowest pTTD with val FA/camera-hour at most the single-frame baseline's, 3.496), compared on healthy runs only (val ROC-AUC at least 0.70), with the FA <= 2 and FA <= 1 budgets as sensitivity rows. Fixed before the test numbers were read | Test is scored at the val-fixed points only (`--score-test`), never used to pick; the budget rule was set before looking at test so no budget is cherry-picked (Naman) |
 | 2026-11-23 | Primary encoder for the temporal study and the demo = frozen DINOv2 (`dinov2s-frozen-v1`) | Val AP 0.8763608875545676 vs 0.5433876448474303 for `mnv3l-v2` (both `metrics_val.json`); `mnv3l-v2` scores every frame below 0.5 (F1 at 0.5 = 0.0) (Ayush) |
 | 2026-11-23 | `encoder-dinov2s-frozen-s0-20261117` is used as-is: training was killed after epoch 7 of 20 (workstation restart), `best.pt` = epoch 4, val AP 0.8763802966041453 in `train_log.csv`. Not resumed | Patience 6 would have stopped it at epoch 10 unless epochs 8 to 10 beat epoch 4; epochs 5 to 7 were all lower. A resume costs about 3.7 GPU hours. The backbone is frozen, so the C4 features do not depend on the head (`STOPPED_EARLY.txt` in the run) (Ayush) |
@@ -131,8 +132,10 @@ rebased commit, listed under the PR's Commits tab.
 
 | Date | Author | Commit | What changed |
 |---|---|---|---|
-| 2026-11-24 | Manav Patel | pending | M-8: encoder report section (`docs/m8_encoder_report.md`, `docs/m8_encoder_sources.md`) and encoder slides for the talk deck. One-seed proxy metrics from `metrics_*.json` only; PR #26 reload noted; M-5 laptop CPU latency still pending. Base `a31098c`. |
-| 2026-11-24 | Naman Chheda | pending | N-3 results and collapse guard. Audited the Drive `runs/` folder (75 run dirs, 639 files; Known issues). `operating_points` now also writes `pre_alarm_frac` (share of pre-ignition frames under alarm), `val_roc_auc` and a `collapsed` flag (`collapse_min_val_auc: 0.70` in `configs/eval_n3.yaml`) and the summary has subsets `all` and `healthy`, because an always-alarm model meets every FA budget with pTTD 0 (one event per fire). N-3 results are in FOR THE REPORT ("N-3"). ruff clean, `pytest -q` 285 passed. |
+| 2026-11-24 | Manav Patel | 65cc772 | M-8: encoder report section (`docs/m8_encoder_report.md`, `docs/m8_encoder_sources.md`) and encoder slides for the talk deck. One-seed proxy metrics from `metrics_*.json` only; PR #26 reload noted; M-5 laptop CPU latency still pending. Base `a31098c`. |
+| 2026-11-24 | Naman Chheda | pending | N-5 decision memo: continue the temporal study (no negative-result report). Recorded in Decisions (one row) and FOR THE REPORT ("N-5 decision memo") with the evidence, what is not claimed and the open risks. Also records the merges of #31 and #32. CONTEXT.md only; no code changes. |
+| 2026-11-24 | Naman Chheda | a786d4f | N-4 and N-7: new `python -m smokesentry.eval.ablations --runs-root <runs> [--out-dir <runs>/n4]` (config `configs/eval_n4.yaml`, `tests/test_ablations.py`). Seed-matched E3/E4 pairs, the main results table (healthy seeds), the kind x window grid and a bootstrap over fires of the AP gain over the single-frame run. Results are in FOR THE REPORT ("N-4 and N-7"). Run on the Drive `runs/` folder of 2026-11-24; ruff clean. |
+| 2026-11-24 | Naman Chheda | cf6691a | N-3 results and collapse guard. Audited the Drive `runs/` folder (75 run dirs, 639 files; Known issues). `operating_points` now also writes `pre_alarm_frac` (share of pre-ignition frames under alarm), `val_roc_auc` and a `collapsed` flag (`collapse_min_val_auc: 0.70` in `configs/eval_n3.yaml`) and the summary has subsets `all` and `healthy`, because an always-alarm model meets every FA budget with pTTD 0 (one event per fire). N-3 results are in FOR THE REPORT ("N-3"). ruff clean, `pytest -q` 285 passed. |
 | 2026-11-24 | Naman Chheda | db2c7b5 | N-3 tool: `python -m smokesentry.eval.operating_points --runs runs/<id> ... [--baseline-run runs/<encoder run>] [--out-dir runs/n3] [--score-test]` (config `configs/eval_n3.yaml`). For each run it sweeps (theta, k) with k up to 5 on `preds_val.parquet` only and picks, for each FA budget (1, 2, 3 events per camera-hour and the baseline's own val rate), the point with the lowest penalized TTD; writes `operating_points_val.csv` and a per-configuration mean/std summary. `--score-test` scores test at the val-chosen point (after results are frozen only). `tests/test_operating_points.py`. No real-data result yet: the runs live on Drive and I cannot read them from here. ruff clean. |
 | 2026-11-24 | Naman Chheda | 4adb291 | Records the merges of PR #19 to #27 (this is the merger's record under rule 13a). Merge commits on main: #19 `be7cd41`, #20 `cccaccd`, #22 `5689282`, #23 `0445d05`, #25 `80bd814`, #26 `219559b`, #27 `d2e7090`, #24 `10050a1`, #21 `708f51a`. Naman approved #20, #22, #23, #25, #26, #27, #24 and #21 (the `docs/` changes in #21, #24, #27 on Naman's explicit instruction). For the conflicts he merged `main` into the PR branches (CONTEXT.md only, plus README and docs/SMOKE_TEST.md in #24): `da01d7b` (#20), `7567e55` (#23), `ffd46d4` (#25), `7547ac5` (#26), `067f8e6` (#27), `06f3d19` (#24), `59d4be2` (#21). No code changes in this commit. |
 | 2026-11-23 | Mansi Verma | dec4ff4 | Merged `main` (cccaccd: PR #20 S-4/S-5/S-6, PR #19) into `mv/s1-s7-compute-references` so PR #21 is conflict-free. Only CONTEXT.md conflicted: kept main's rows and Change log, kept this branch's S-1 and S-7 rows, refreshed Mansi's row. No code changes. |
@@ -216,7 +219,7 @@ rebased commit, listed under the PR's Commits tab.
 
 ## Next steps
 1. Everyone: `git pull` main, `git config core.hooksPath .githooks`, read this file, run `python scripts/smoke_test.py`.
-2. Naman: N-3 is done (FOR THE REPORT "N-3"). Next: N-4 (E3/E4 analysis), N-7 tables, N-5 memo, N-8 report assembly; tag the 20 agreement fires. Close stale PR #12.
+2. Naman: N-3, N-4, N-5 (memo: continue) and N-7 are done (FOR THE REPORT). Next: N-8 report assembly (draft Nov 25), tag the 20 agreement fires, review PRs #30, #33, #34. Close stale PR #12.
 3. Ayush: done Nov 23 (A-5 to A-9, FOR THE REPORT "Results (Nov 23)"). Next: share the Drive folder with the team, A-11 report text (own words), A-10 demo once C7 exists.
 4. Naman: commit the v1.1 design doc, then sync the repo to it (httpx, CI triggers, rule 7 wording, windows dt, CfC timespans, pTTD horizon, baseline cap, detector p_tiles, cloud_tags format, run-id format).
 5. Naman: replace the CODEOWNERS placeholders with real usernames and protect `main` (PRs only, 1 approval, CI must pass).
@@ -383,6 +386,66 @@ D-Fire detector box mAP on the 9 check fires (`runs/det-yolo11s-dfire-figlib-s0-
 
 **Data facts (verified Nov 16, A-1)** (`runs/sprint-audit-20261116/data_facts.json` on the workstation, C1 and C3 validators). 524 indexed sequences, 41447 frames, positive share 0.5066952976089946; per split identical to the frames table above. The split CSV lists 526 sequences (177 train, 193 test2); `20200831_FIRE_wc-n-mobo-c` has no offset-bearing filenames and `20250123_GilmanFire_tdllns-mobo-c` is a 150-byte archive, so 524 are usable. The 9 check sequences and 609 check frames are confirmed. All 524 `mnv3l-v1` C4 files match C1 frame ids, offsets and labels.
 
+**N-5 decision memo (Nov 24): continue, do not write the negative-result report.** Question: does the temporal study have a result worth reporting, or should the report say the encoder carries everything? Sources are the Drive `runs/` folder of 2026-11-24 (`metrics_{val,test}.json`, all recomputed from `preds_*.parquet`) and the N-3/N-4/N-7 tables above.
+
+Evidence for continuing:
+1. The single-frame DINOv2 encoder works: val AP 0.876, ROC-AUC 0.839, F1 0.765 against 0.670 for always-positive (the sprint working bar). On test it is AP 0.762, ROC-AUC 0.724.
+2. A window helps. GRU T8, GRU T8 with the max aggregator and LSTM T8 reach test AP 0.794 to 0.795 (3 healthy seeds each), about +0.033 over the single-frame run; the 95% CI over fires excludes zero (+0.004 to +0.060). T4 and the T=1 head do not, so the window is the cause.
+3. The alarm is earlier at the same cost. With (theta, k) chosen on val under the single-frame baseline's FA cap, GRU T8 with the max aggregator alarms 3.5 min after ignition on test, against 6.7 min for the single-frame encoder, with 2.90 against 4.38 false-alarm events per camera-hour.
+
+What is not supported, and the report must say so:
+- MobileNetV3 collapsed (val AP 0.54), and E1 with three encoders was not run; the encoder comparison is one seed each of `mnv3l-v2` and `dinov2s-frozen-v1` (M-6 proxy).
+- CfC (the liquid model) collapsed in 8 of 12 DINOv2 runs and in no case beat GRU or LSTM; there is no evidence that CfC helps.
+- E3 and E4 are weak evidence: 3 seeds, many collapsed. Only two things are shown: dt stabilises LSTM training, and the mean aggregator is unstable.
+- Every model drops from val to test (GRU T8 AP 0.897 to 0.795); test has 57 fires. False alarms per camera-hour are higher on test than val.
+- Alarm metrics alone mislead: an always-alarm model scores pTTD 0. The alarm stays on for 39% (val) and 53% (test) of the pre-ignition frames at the chosen point.
+- No claim about cloud false alarms yet: tags exist (PR #33, not merged) but `cloud_fa_rate` is still null; rescore with `run_eval --rescore` after the merge.
+
+Why not the negative-result report: the plan's reason to switch was a model that does not clear the bar. This one does, and the temporal gain is measurable, if modest. The honest framing is a modest, uncertain gain from a window of frames, a null result for CfC, and an encoder-limited system.
+
+Risks and owners: (a) selection on val with 3 seeds is noisy (Naman, say so in the report); (b) Ayush to confirm #26 on the real DINOv2 checkpoint; (c) cloud FA rate after #33 (Mansi, then Naman rescoring); (d) the report draft is due Wed Nov 25 (Naman N-8).
+
+**N-4 and N-7 (Nov 24).** Tool: `python -m smokesentry.eval.ablations --runs-root <runs>`; every table, the per-seed pairs and the grid are in `n4/*.md` and `*.csv` (on Naman's machine; upload to Drive `runs/n4/`). A run is collapsed when its val ROC-AUC is below 0.70 (constant output); means are over healthy seeds and the counts are shown.
+
+Main table (test numbers at the operating points fixed on val in A-9):
+
+| model | runs | healthy | val_ap | val_auc | test_ap | test_auc | test_f1_val_thr | test_alarm_pttd_min | test_detect_5min | test_fa_per_camera_hour |
+|---|---|---|---|---|---|---|---|---|---|---|
+| encoder-dinov2s-frozen | 1 | 1 | 0.876 | 0.839 | 0.762 | 0.724 | 0.670 | 4.56 | 0.79 | 4.86 |
+| det-yolo11s-dfire-figlib | 1 | 1 | 0.761 | 0.734 | 0.690 | 0.646 | 0.553 | 12.30 | 0.51 | 2.12 |
+| none-T1 | 3 | 2 | 0.877 ± 0.007 | 0.836 ± 0.012 | 0.769 ± 0.003 | 0.715 ± 0.000 | 0.636 ± 0.007 | 6.44 ± 1.04 | 0.67 ± 0.05 | 3.64 ± 0.51 |
+| gru-T8-max | 3 | 3 | 0.902 ± 0.005 | 0.870 ± 0.010 | 0.794 ± 0.019 | 0.759 ± 0.011 | 0.691 ± 0.007 | 3.52 ± 2.32 | 0.81 ± 0.07 | 2.90 ± 0.12 |
+| gru-T8 | 3 | 3 | 0.897 ± 0.003 | 0.866 ± 0.005 | 0.795 ± 0.009 | 0.759 ± 0.011 | 0.697 ± 0.013 | 5.78 ± 1.33 | 0.70 ± 0.03 | 2.04 ± 0.61 |
+| lstm-T8 | 3 | 3 | 0.895 ± 0.002 | 0.865 ± 0.004 | 0.795 ± 0.004 | 0.764 ± 0.004 | 0.674 ± 0.005 | 7.82 ± 0.46 | 0.60 ± 0.00 | 2.03 ± 0.11 |
+| lstm-T4 | 3 | 3 | 0.884 ± 0.004 | 0.849 ± 0.005 | 0.790 ± 0.006 | 0.740 ± 0.010 | 0.671 ± 0.008 | 4.91 ± 2.13 | 0.77 ± 0.11 | 2.93 ± 0.56 |
+| gru-T4 | 3 | 3 | 0.889 ± 0.001 | 0.846 ± 0.004 | 0.782 ± 0.007 | 0.733 ± 0.006 | 0.664 ± 0.013 | 6.85 ± 1.29 | 0.63 ± 0.10 | 2.57 ± 0.64 |
+| gru-T2 | 3 | 3 | 0.876 ± 0.007 | 0.837 ± 0.008 | 0.770 ± 0.012 | 0.721 ± 0.007 | 0.661 ± 0.006 | 6.17 ± 0.12 | 0.69 ± 0.03 | 3.63 ± 0.34 |
+| lstm-T2 | 3 | 3 | 0.879 ± 0.008 | 0.838 ± 0.010 | 0.773 ± 0.008 | 0.721 ± 0.008 | 0.656 ± 0.007 | 6.35 ± 0.26 | 0.68 ± 0.02 | 3.52 ± 0.86 |
+| cfc-T2 | 3 | 2 | 0.881 ± 0.000 | 0.838 ± 0.001 | 0.768 ± 0.011 | 0.716 ± 0.007 | 0.635 ± 0.011 | 5.74 ± 0.65 | 0.73 ± 0.01 | 2.65 ± 0.25 |
+| cfc-T8 | 3 | 1 | 0.889 | 0.855 | 0.758 | 0.739 | 0.674 | 5.95 | 0.65 | 1.61 |
+
+Single-frame comparison on test (AP of the temporal head minus AP of the single-frame DINOv2 run; healthy seeds; 2000 bootstrap resamples of the 57 test fires):
+
+| split | config | healthy_seeds | d_ap | ci_low | ci_high | ci_excludes_zero |
+|---|---|---|---|---|---|---|
+| test | gru-T8-max | 3 | 0.032 | 0.007 | 0.056 | True |
+| test | gru-T8 | 3 | 0.033 | 0.004 | 0.059 | True |
+| test | lstm-T8 | 3 | 0.033 | 0.005 | 0.060 | True |
+| test | lstm-T4 | 3 | 0.027 | -0.002 | 0.053 | False |
+| test | gru-T4 | 3 | 0.020 | -0.008 | 0.044 | False |
+| test | none-T1 | 2 | 0.006 | -0.022 | 0.027 | False |
+
+E3 and E4 pairs (variant minus reference, same seed; 'collapsed' counts the 3 seeds):
+
+| pair | reference | variant | seeds | ref_collapsed | var_collapsed | both_healthy | d_val_ap_both_healthy | d_test_ap_both_healthy | d_val_ap_all_seeds |
+|---|---|---|---|---|---|---|---|---|---|
+| E3 CfC without timespans | cfc-T8 | cfc-T8-nots | 3 | 2 | 2 | 0 | — | — | 0.013 |
+| E3 LSTM without the dt feature | lstm-T8 | lstm-T8-nodt | 3 | 0 | 2 | 1 | 0.007 | -0.015 | -0.229 |
+| E4 mean aggregator | gru-T8 | gru-T8-mean | 3 | 0 | 2 | 1 | -0.088 | -0.130 | -0.260 |
+| E4 max aggregator | gru-T8 | gru-T8-max | 3 | 0 | 0 | 3 | 0.005 | -0.001 | 0.005 |
+
+Reading. (1) The temporal heads at T=8 beat the single-frame encoder: about +0.03 test AP, and the 95% CI over fires excludes zero for GRU T8, GRU T8 with the max aggregator and LSTM T8 (+0.032 to +0.033, CI from +0.004 to +0.060); LSTM T4, GRU T4 and 'none' (the cached-feature head with T=1) do not exclude zero, so the gain comes from the window, not from retraining the head. The CI covers fire sampling only, not the 3 seeds. (2) E3 is inconclusive for CfC: the reference and the ablation both collapse in 2 of 3 seeds. For LSTM, removing the dt feature collapses 2 of 3 seeds against 0 of 3 with it; the one healthy no-dt seed is level (+0.007 val AP), so dt acts on stability, not accuracy, on this evidence (n = 3). (3) E4: the max aggregator matches the transformer (val AP +0.005, test AP -0.001, 3 of 3 healthy) and is simpler; the mean aggregator collapses in 2 of 3 seeds, so it is unstable here, not necessarily worse. (4) Do not rank CfC: it collapses in 8 of 12 DINOv2 runs. No result here is significant over seeds; there are only 3.
+
 **N-3: alarm operating points chosen on val (Nov 24).** Tool: `python -m smokesentry.eval.operating_points`; outputs `operating_points_val.csv`, `operating_points_summary.csv`, `n3_results.md` (in `_drive_runs/n3` on Naman's machine; upload to Drive `runs/n3/`). Healthy runs only (14 of 45 runs are collapsed: 13 temporal heads and `encoder-mnv3l`; list in `n3_results.md`). Selected configurations at the baseline-cap budget (theta, k and the point chosen on val; test scored at that point):
 
 | config | healthy runs | theta | k | val pTTD min | val detect 5 min | val FA/h | val alarm-on share pre-ignition | test pTTD min | test detect 5 min | test FA/h | test alarm-on share |
@@ -396,6 +459,6 @@ D-Fire detector box mAP on the 9 check fires (`runs/det-yolo11s-dfire-figlib-s0-
 | lstm-T8 | 3 | 0.15 | 1.0 | 7.20 ± 0.43 | 0.60 | 1.39 | 0.10 | 7.82 ± 0.46 | 0.60 | 2.03 | 0.22 |
 | det-yolo11s-dfire-figlib | 1 | 0.06 | 1.0 | 9.18 | 0.61 | 2.46 | 0.21 | 12.30 | 0.51 | 2.12 | 0.25 |
 
-Reading: at the same val budget the best temporal head (GRU T8 with max pooling, chosen on val) alarms 3.2 min after ignition on val and 3.5 min on test, against 4.4 and 6.7 for the single-frame DINOv2 encoder, with fewer false-alarm events on test (2.90 against 4.38 per camera-hour); the seed std is 2.0 to 2.3 min on 3 seeds and 57 test fires, so treat gaps under about 2 min as noise. The alarm is on for 39% (val) and 53% (test) of the pre-ignition frames at that point, so FA events understate how long the alarm stays on. FA/camera-hour is higher on test than val for every config. Details and the FA <= 2 and FA <= 1 rows: `n3_results.md`.
+Reading: at the same val budget the best temporal head (GRU T8 with the max aggregator over tiles, chosen on val) alarms 3.2 min after ignition on val and 3.5 min on test, against 4.4 and 6.7 for the single-frame DINOv2 encoder, with fewer false-alarm events on test (2.90 against 4.38 per camera-hour); the seed std is 2.0 to 2.3 min on 3 seeds and 57 test fires, so treat gaps under about 2 min as noise. The alarm is on for 39% (val) and 53% (test) of the pre-ignition frames at that point, so FA events understate how long the alarm stays on. FA/camera-hour is higher on test than val for every config. Details and the FA <= 2 and FA <= 1 rows: `n3_results.md`.
 
 **Team Drive `SmokeSentry/`** (https://drive.google.com/drive/folders/1vn7XEc-CghEaomRcss9RIXQyFxxSISfK): `index/` (C1, C3, stats), `raw/figlib_labels/csv/`, `features/dinov2s-frozen-v1/` (306 npz + sha + meta.json), `runs/` (encoder, detector and all 42 temporal runs, `sweep_manifest.csv`, `tables_{val,test}.*`), `frames/` (two zips for Mansi), `cloud_tagging/`. `features/mnv3l-v1/` is in the Nov 16 private backup; `mnv3l-v2` is on the workstation and in the Mac staging folder.
