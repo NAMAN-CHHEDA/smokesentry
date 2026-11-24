@@ -9,9 +9,11 @@ What was changed from the status report (2026-11-22):
 - Casas et al. (2023): added the fourth author (Rivas-Echeverria), volume pages 96554–96583 and the DOI.
 - de Venâncio et al. (2022): added volume 34, pages 15349–15368 and the DOI. This is also the D-Fire dataset citation.
 - Qiao et al. (2023): full author list (Su, Li, Jiang were missing).
-- Hong et al. (2024): issue 1 and the arXiv version (no DOI found; the journal record lists 18(1), 207–214).
+- Hong et al. (2024): issue 1 and the journal DOI (found 2026-11-24; the arXiv preprint is 2306.12276).
 - Added: Selvaraju et al. (Grad-CAM), Chattopadhay et al. (Grad-CAM++), Howard et al. (MobileNetV3), Ultralytics YOLO11, since the report uses these methods.
 - Conference papers without a DOI on the list get their arXiv DOI.
+
+Metadata check (2026-11-24, Mansi, with Claude): all 25 entries compared with Crossref, the arXiv API and venue pages; issue numbers for de Venâncio (2022) and Hasani (2022) and the Hong (2024) journal DOI were added. Gu & Dao (COLM 2024): the venue was only seen on a secondary page; confirm on OpenReview before citing it as COLM.
 
 Not yet checked by a teammate: whether each review paragraph's numbers match its paper. Only the citation
 metadata above was checked against publisher or index pages.
@@ -30,7 +32,7 @@ Chattopadhay, A., Sarkar, A., Howlader, P., & Balasubramanian, V. N. (2018). Gra
 
 Darcet, T., Oquab, M., Mairal, J., & Bojanowski, P. (2024). Vision transformers need registers. In *International Conference on Learning Representations*. https://doi.org/10.48550/arXiv.2309.16588
 
-de Venâncio, P. V. A. B., Lisboa, A. C., & Barbosa, A. V. (2022). An automatic fire detection system based on deep convolutional neural networks for low-power, resource-constrained devices. *Neural Computing and Applications, 34*, 15349–15368. https://doi.org/10.1007/s00521-022-07467-z
+de Venâncio, P. V. A. B., Lisboa, A. C., & Barbosa, A. V. (2022). An automatic fire detection system based on deep convolutional neural networks for low-power, resource-constrained devices. *Neural Computing and Applications, 34*(18), 15349–15368. https://doi.org/10.1007/s00521-022-07467-z
 
 Dewangan, A., Pande, Y., Braun, H.-W., Vernon, F., Perez, I., Altintas, I., Cottrell, G. W., & Nguyen, M. H. (2022). FIgLib & SmokeyNet: Dataset and deep learning model for real-time wildland fire smoke detection. *Remote Sensing, 14*(4), 1007. https://doi.org/10.3390/rs14041007
 
@@ -38,13 +40,13 @@ Gonçalves, A. M., Brandão, T., & Ferreira, J. C. (2024). Wildfire detection wi
 
 Gu, A., & Dao, T. (2024). Mamba: Linear-time sequence modeling with selective state spaces. In *Proceedings of the First Conference on Language Modeling*. https://doi.org/10.48550/arXiv.2312.00752
 
-Hasani, R., Lechner, M., Amini, A., Liebenwein, L., Ray, A., Tschaikowski, M., Teschl, G., & Rus, D. (2022). Closed-form continuous-time neural networks. *Nature Machine Intelligence, 4*, 992–1003. https://doi.org/10.1038/s42256-022-00556-7
+Hasani, R., Lechner, M., Amini, A., Liebenwein, L., Ray, A., Tschaikowski, M., Teschl, G., & Rus, D. (2022). Closed-form continuous-time neural networks. *Nature Machine Intelligence, 4*(11), 992–1003. https://doi.org/10.1038/s42256-022-00556-7
 
 Hasani, R., Lechner, M., Wang, T.-H., Chahine, M., Amini, A., & Rus, D. (2023). Liquid structural state-space models. In *International Conference on Learning Representations*. https://doi.org/10.48550/arXiv.2209.12951
 
 High Performance Wireless Research and Education Network. (n.d.). *HPWREN Fire Ignition images Library (FIgLib)* [Data set]. University of California San Diego. https://www.hpwren.ucsd.edu/FIgLib/
 
-Hong, Z., Hamdan, E., Zhao, Y., Ye, T., Pan, H., & Cetin, A. E. (2024). Wildfire detection via transfer learning: A survey. *Signal, Image and Video Processing, 18*(1), 207–214. Preprint: https://doi.org/10.48550/arXiv.2306.12276
+Hong, Z., Hamdan, E., Zhao, Y., Ye, T., Pan, H., & Cetin, A. E. (2024). Wildfire detection via transfer learning: A survey. *Signal, Image and Video Processing, 18*(1), 207–214. https://doi.org/10.1007/s11760-023-02728-3
 
 Howard, A., Sandler, M., Chu, G., Chen, L.-C., Chen, B., Tan, M., Wang, W., Zhu, Y., Pang, R., Vasudevan, V., Le, Q. V., & Adam, H. (2019). Searching for MobileNetV3. In *Proceedings of the IEEE/CVF International Conference on Computer Vision* (pp. 1314–1324). https://doi.org/10.1109/ICCV.2019.00140
 
