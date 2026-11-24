@@ -1,0 +1,366 @@
+% SmokeSentry final report. IEEEtran (IEEE Computer Society journal option), as in the Overleaf
+% "IEEE demo template for computer science journals". Compile: pdfLaTeX, then BibTeX, then pdfLaTeX twice.
+\documentclass[10pt,journal,compsoc]{IEEEtran}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{cite}
+\usepackage{amsmath}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+\graphicspath{{figures/}}
+
+\hyphenation{Smoke-Sentry Smoke-yNet}
+
+\begin{document}
+
+\title{SmokeSentry: Does a Window of Frames Help Early Wildfire Smoke Detection? Liquid and Recurrent Temporal Models on Weakly Labeled Camera Sequences}
+
+\author{Ayush~Gawai, Manav~Patel, Naman~Chheda, and Mansi~Verma%
+\IEEEcompsocitemizethanks{\IEEEcompsocthanksitem The authors are with Group~6 of DATA~255 Deep Learning, San Jos\'e State University, San Jos\'e, CA, USA.}%
+}
+
+\markboth{DATA 255 Deep Learning, Group 6: Final Project Report}{Gawai \MakeLowercase{\textit{et al.}}: SmokeSentry}
+
+\IEEEtitleabstractindextext{%
+\begin{abstract}
+Wildfire cameras produce a frame about every minute, and an alarm is useful only if it comes early and rarely cries wolf. We study whether looking at a short window of recent frames helps, and in particular whether a liquid neural network (closed-form continuous-time, CfC) that takes the real time gap between frames confirms smoke better than LSTM and GRU heads. On 524 HPWREN FIgLib sequences, split by fire, we cut each frame into 45 tiles, encode them once with a frozen DINOv2 ViT-S/14, cache the features, and train temporal heads and a cross-tile transformer on the cache. Only frame-level labels exist, so the encoder is trained by multiple-instance learning. Our MobileNetV3 encoder collapsed to chance ranking (validation AP 0.543), while the frozen DINOv2 encoder reached validation AP 0.876 and test AP 0.762. A window of eight frames adds about $+0.03$ test AP (95\% interval over fires $+0.004$ to $+0.060$) and cuts the penalized time to detection from 6.7 to 3.5 minutes at a comparable false-alarm budget, but every result rests on three seeds and 57 test fires. CfC collapsed to a constant output in 8 of 12 runs and never beat GRU or LSTM. We report ranking, thresholded, alarm, cloud-stratified, explanation and latency metrics, and we show why alarm metrics alone reward a collapsed model.
+\end{abstract}
+
+\begin{IEEEkeywords}
+wildfire smoke detection, temporal modeling, liquid neural networks, weak supervision, early detection, explainability.
+\end{IEEEkeywords}}
+
+\maketitle
+\IEEEdisplaynontitleabstractindextext
+\IEEEpeerreviewmaketitle
+
+%==============================================================================
+\section{Introduction}
+\IEEEPARstart{W}{ildfires} are a major hazard in the western United States, and the first minutes after ignition matter for how large a fire becomes. Networks of fixed mountaintop cameras, such as the High Performance Wireless Research and Education Network (HPWREN), already watch large areas, but a person cannot watch every feed. An automatic detector must therefore raise an alarm within minutes of the first visible smoke, while keeping false alarms low enough that operators keep trusting it. Deployed systems show that this second requirement is the hard one: a field test of a camera-based detector reported that only about one in five notifications showed real smoke \cite{govil2020}, and the authors of SmokeyNet estimate that removing low-cloud false positives alone would raise their precision to about 95\% \cite{dewangan2022}.
+
+Most smoke detectors classify single images or pairs of frames. Smoke, however, is defined by how it changes: a plume grows and drifts, while a cloud or haze bank mostly stays. This suggests a temporal model on top of a per-frame encoder. The frames of public benchmarks arrive at uneven intervals, because some are missing, and continuous-time networks were designed for exactly such data \cite{rubanova2019,hasani2022}. Our core research question is therefore:
+
+\emph{Does a liquid neural network that receives the real time gap between frames confirm smoke over time better than an LSTM or GRU, and how much does any temporal window help over a single frame?}
+
+\textbf{Contributions.} (1)~A tile-based pipeline (Fig.~\ref{fig:pipeline}) that caches frozen per-tile features once, so that the 42 temporal heads on DINOv2 features train in about one hour on a single GPU, instead of re-encoding every frame. (2)~A controlled comparison of no temporal model, LSTM, GRU and CfC heads at windows of 1, 2, 4 and 8 frames, with ablations of the time-gap inputs and the cross-tile aggregator, evaluated on 64 validation and 57 held-out test fires with a bootstrap over fires. (3)~An evaluation protocol that detects collapsed models: we show that a model with a constant output scores a time to detection of zero and meets any false-alarm budget, so ranking metrics and a collapse flag must accompany every alarm number. (4)~An honest negative result for CfC, and a cloud-stratified false-positive analysis with an independent second tagger.
+
+\textbf{What we do not claim.} Our gains are small and rest on three seeds; the encoder comparison is a one-seed proxy; the cloud labels are model-assisted; and our F1 is not comparable to published numbers because our split differs from SmokeyNet's.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{fig_pipeline.pdf}
+\caption{SmokeSentry pipeline. Each frame is cut into 45 overlapping tiles, encoded once, and the features are cached. Temporal heads run per tile on a window of $T$ frames with the real time gaps, a cross-tile transformer combines the tiles, and an alarm rule turns the frame score into an alert. The detector and Grad-CAM only serve the replay application.}
+\label{fig:pipeline}
+\end{figure*}
+
+%==============================================================================
+\section{Related Work}
+We reviewed more than 50 papers and summarize those that shaped the design, in five groups.
+
+\subsection{Wildfire smoke detection systems and benchmarks}
+FIgLib and SmokeyNet \cite{dewangan2022} are the foundation of this project. FIgLib holds sequences from HPWREN cameras around 315 ignitions in its original release; SmokeyNet splits each frame into 45 tiles and combines a ResNet34 per tile, an LSTM over two frames and a vision transformer across tiles, reaching 82.59\% F1 and a mean time to detection of 3.12 minutes on 62 test fires. The same group later added weather and other modalities \cite{bhamra2023}. Govil et al.~\cite{govil2020} describe a deployed detector that scans HPWREN and ALERTWildfire cameras every minute with an InceptionV3 tile classifier; it usually detected fires within about 15 minutes, and a later analysis of its field test found that only 21\% of notifications showed real smoke, which is why we report false alarms per camera-hour next to speed. Jeong et al.~\cite{jeong2020} separate smoke from clouds and chimney smoke with a YOLOv3 proposal stage and a distilled student LSTM, the closest earlier design to ours that confirms smoke recurrently. Yazdi et al.~\cite{yazdi2022} released the Nemo datasets and adapted DETR to detect smoke within 3.6 minutes on 95 HPWREN fire-start videos; Lostanlen et al.~\cite{lostanlen2024} built the PYRONEAR benchmark with a similar focus on early detection. Recent systems vary the backbone: transformer detectors \cite{wang2025rtdetr,zhao2024detrs}, a Swin-based FIgLib detector with a contrast module \cite{wang2025smoke}, the transformer FireFormer for surveillance cameras \cite{qiao2023}, and the CICLOPE case study \cite{gonccalves2024}. Several studies compare YOLO versions on smoke and fire \cite{alkhammash2025,casas2023}, YOLOv10 \cite{wang2024yolov10} is a recent member of that family, and low-power fire detection on constrained devices is studied by de~Ven\^ancio et al.~\cite{devenancio2022}, whose D-Fire dataset we use for the detector. Hong et al.~\cite{hong2024} survey transfer learning for wildfire detection.
+
+\subsection{Temporal and continuous-time models}
+Standard recurrent networks need regularly spaced inputs. Rubanova et al.~\cite{rubanova2019} let a differential equation evolve the hidden state between observations, and report gains on irregularly sampled series. Liquid time-constant networks \cite{hasani2021} have time constants that depend on the input, which makes them expressive but slow because they need an ODE solver. Neural circuit policies \cite{lechner2020} put a compact liquid network on top of a convolutional feature extractor to steer a car from camera images, the main precedent for our design. Closed-form continuous-time (CfC) networks \cite{hasani2022} approximate the liquid network in closed form, take elapsed time as an explicit input and are at least an order of magnitude faster; liquid networks also generalized better out of distribution in flight navigation \cite{chahine2023}. State-space models are a recent alternative for long sequences \cite{gu2024,hasani2023}. We found no earlier comparison of CfC with LSTM and GRU for smoke.
+
+\subsection{Image encoders}
+MobileNetV3 \cite{howard2019} is a fast mobile CNN found by architecture search; EfficientNet \cite{tan2019} scales depth, width and resolution together. Vision transformers \cite{dosovitskiy2021} match CNNs when pre-trained on large data, DeiT \cite{touvron2021} trains them on ImageNet alone, and Swin \cite{liu2021swin} adds local windows. ConvNeXt \cite{liu2022convnext} showed that a modernized CNN can match transformers. DINOv2 \cite{oquab2024,darcet2024} learns general features without labels and is the frozen backbone we use. Inside SmokeyNet a tiny transformer backbone did not beat ResNet34 \cite{dewangan2022}, and Wang et al.~\cite{wang2025smoke} found no clear transformer advantage for smoke until they added a contrast module, so we treat the encoder choice as an empirical question.
+
+\subsection{Explainability}
+Grad-CAM \cite{selvaraju2017} weights the last convolutional feature maps by the gradient of a class score, and Grad-CAM++ \cite{chattopadhay2018} refines it for multiple instances. For smoke, Fernandes et al.~\cite{fernandes2022} used Grad-CAM to check that detections lie on the plume, and Apostolopoulos et al.~\cite{apostolopoulos2022} compared Grad-CAM++ and LIME. We go one step further and score the heatmaps against public smoke boxes (a pointing game).
+
+\subsection{Positioning}
+Earlier work either classifies single frames or small frame pairs, trains with pixel or box labels that are not public for most of FIgLib, or compares backbones. We add (a)~a controlled temporal comparison that includes liquid networks with real time gaps, (b)~training from frame labels alone, (c)~collapse-aware evaluation, and (d)~a cloud-stratified analysis. Window length is also unsettled: SmokeyNet saw little gain from a third frame \cite{dewangan2022}, while Muksimova and Umirzakova \cite{muksimova2026} report that shortening their window to two frames raised the time to detection from 1.5 to 2.7 minutes, so we treat it as an experimental variable. We did not find a comparable study of liquid networks for wildfire smoke; if one exists, our results should be compared with it.
+
+%==============================================================================
+\section{Method}
+\subsection{Data and splits}
+FIgLib sequences cover about 40 minutes before and after each ignition, with a frame roughly every minute and file names that encode the seconds since the first visible plume \cite{dewangan2022,hpwren}. Frames at or after this offset are labeled smoke, earlier frames no smoke. We indexed 524 usable sequences (41,447 frames): one training sequence has no offsets in its file names and one archive downloaded empty. The split is by fire: all views of one fire share a split, monochrome cameras are omitted, the nine fires with public HPWREN boxes form a check set that no model trains on, sequences from 2022 on form a later test set, and the remaining 2016--2021 fires are assigned to train, validation and test at 60/20/20 by a hash with a fixed seed. Table~\ref{tab:data} gives the counts. Because the split differs from SmokeyNet's published list, our numbers are not comparable with its F1.
+
+\begin{table}[t]
+\caption{Data splits (FIgLib). Missing: fires with at least one missing frame.}
+\label{tab:data}
+\centering\small
+\begin{tabular}{lrrrr}
+\toprule
+Split & Fires & Frames & Positive share & Missing \\
+\midrule
+Train & 176 & 13,777 & 0.504 & 47 \\
+Validation & 64 & 5,116 & 0.504 & 10 \\
+Test & 57 & 4,488 & 0.509 & 15 \\
+Check (boxed) & 9 & 609 & 0.507 & 3 \\
+Later test & 192 & 15,440 & 0.508 & 15 \\
+Omitted & 26 & 2,017 & 0.516 & 8 \\
+\midrule
+Total & 524 & 41,447 & 0.507 & 98 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Every split is about 50\% positive, so a model that always answers ``smoke'' reaches F1 $=0.670$ on validation. F1 alone therefore cannot separate a useful model from a collapsed one, and every metrics file also carries ROC-AUC, average precision (AP) and the always-positive F1.
+
+\subsection{Tiling, encoders and weak supervision}
+Following SmokeyNet, a frame is resized to $1392\times1856$, the top 352 rows (mostly sky) are cropped, and the remaining $1040\times1856$ frame is cut into $5\times9=45$ overlapping $224\times224$ tiles with stride 204. We compare two encoders: MobileNetV3-Large \cite{howard2019} (960 features per tile) and a DINOv2 ViT-S/14 \cite{oquab2024} (384 features per tile). Smoke masks are not public, so the encoder is trained by multiple-instance learning: the 45 tile logits are pooled into one frame score by a maximum and trained against the frame label, so a frame is smoky if its strongest tile is. Positive frames in the first 180 seconds after the first visible plume are left out of the loss, because at tile scale they are usually indistinguishable from background; they are still evaluated. For DINOv2 the backbone is frozen and only a small head is trained; the features of every tile are then computed once and cached.
+
+\subsection{Temporal heads and aggregation}
+For every tile, a head reads a window of the last $T$ cached feature vectors together with their frame-to-frame differences and the real time gap $\Delta t$ since the previous frame. We compare: no temporal model ($T=1$ head on the cached features), an LSTM, a GRU, and a CfC \cite{hasani2022} that also uses $\Delta t$ as its integration time. Windows are $T\in\{1,2,4,8\}$. A small transformer over the 45 tile embeddings then produces the frame score, because spatial context helped more than recurrence in SmokeyNet \cite{dewangan2022}; we also test a mean and a max aggregator. Missing frames are never interpolated.
+
+\subsection{Alarm rule and operating points}
+An alarm fires at the first frame where the smoke probability is at least $\theta$ for $k$ consecutive available frames. The time to detection (TTD) is measured from the first positive frame; the penalized TTD (pTTD) charges a fire that is never detected its whole observed post-ignition horizon, so a model cannot look fast by missing hard fires. False alarms are separate alarm runs that start before ignition, divided by the pre-ignition camera-hours (42.6~h on validation, 37.2~h on test); we always report the raw event count beside the rate. For each run, $(\theta,k)$ is chosen on validation as the lowest pTTD whose false-alarm rate does not exceed that of the single-frame baseline (3.496 events per camera-hour at $\theta=0.5$, $k=1$); we also report tighter budgets of 2 and 1 per camera-hour.
+
+\subsection{Evaluation protocol}
+Everything is selected on validation only: the frame threshold, the alarm point, early stopping on validation AP and the choice of configuration. Test was scored once per finished model at the settings fixed on validation, and we verified from the stored predictions that every test result uses its validation point. A run is flagged \emph{collapsed} when its validation ROC-AUC is below 0.70; the collapsed runs in our experiments output one constant score (AUC 0.51 to 0.60), while every other run is at 0.79 or higher. Means are reported over healthy seeds, with the number of seeds and of collapsed runs shown. Significance is assessed by a bootstrap over fires (2,000 resamples), which covers fire sampling but not the variation across the three seeds.
+
+%==============================================================================
+\section{Experimental Setup}
+All experiments use the public FIgLib data; no personal data are involved. Encoders were trained on one Windows workstation with an RTX 5080 laptop GPU; temporal heads and the E3 and E4 ablations were trained on cached features, and the 30 temporal runs on MobileNetV3 features ran on cloud GPUs. The DINOv2 head trained for 7 epochs (best on validation at epoch 4) in 8.7 hours before a machine restart ended the run; we kept that checkpoint. The MobileNetV3 retrain ran 19 epochs (23.7 hours). Extracting DINOv2 features for all splits took 35 minutes, and the 42 temporal DINOv2 runs took about one hour. Three seeds (0, 1, 2) were run for every temporal configuration. The experiment grid is: the four head kinds at the windows above (E2), time-awareness ablations at $T=8$ (CfC without its time-gap integration, LSTM without the $\Delta t$ input; E3), and aggregator ablations on GRU $T=8$ (E4). A planned three-encoder, three-seed encoder comparison (E1) was cut for time, so the encoder comparison is one seed each, and DINOv2 fine-tuning was not evaluated.
+
+The detector is a YOLO11s \cite{jocher2024} trained for 60 epochs on D-Fire \cite{devenancio2022} and used as is on FIgLib; HPWREN publishes boxes for only the nine check fires, so training on them would have removed our only test of box quality. For explanations we compute Grad-CAM \cite{selvaraju2017} and Grad-CAM++ \cite{chattopadhay2018} maps of the encoder's smoke logit per tile and stitch them into one frame heatmap. The software is a Python package with 313 automated tests that run on CPU; every file that one stage writes for another is checked by a validator, and the team's status file records what is done and open for each person.
+
+%==============================================================================
+\section{Results}
+All results are on the 64 validation fires or, where stated, on the 57 held-out test fires.
+
+\subsection{Encoders}
+Table~\ref{tab:enc} compares the two encoders as one-seed runs. MobileNetV3 reaches a tuned F1 of 0.670, equal to the always-positive F1, and an F1 of 0.0 at a fixed threshold of 0.5; its ranking is near chance on both splits. Fig.~\ref{fig:pmin} shows why: its mean score barely moves at ignition, while the frozen DINOv2 encoder separates the two sides clearly. In the labels, every positive frame has all 45 tile labels unknown, so tile-level loss never sees a positive tile, and only the frame-level loss can teach smoke. This is strong evidence, not proof, that weak supervision caused the collapse. DINOv2, trained in the same regime, passes the working bar we set before the experiments (validation ROC-AUC $\ge0.75$ and AP $\ge0.65$).
+
+\begin{table}[t]
+\caption{Encoders, one seed each. Test uses the validation-tuned threshold.}
+\label{tab:enc}
+\centering\small
+\begin{tabular}{lcccc}
+\toprule
+ & \multicolumn{2}{c}{Validation} & \multicolumn{2}{c}{Test} \\
+Encoder & AUC & AP & AUC & AP \\
+\midrule
+MobileNetV3-Large & 0.557 & 0.543 & 0.493 & 0.504 \\
+DINOv2 ViT-S/14, frozen & 0.839 & 0.876 & 0.724 & 0.762 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{fig_p_vs_minutes.pdf}
+\caption{Mean smoke probability by minute relative to ignition on validation, for the two encoders and the detector (frame score = highest box confidence).}
+\label{fig:pmin}
+\end{figure}
+
+\subsection{Temporal models}
+Table~\ref{tab:main} gives the main results over healthy seeds, and Fig.~\ref{fig:seeds} shows every seed. A window helps: GRU and LSTM at $T=8$ reach a test AP of about 0.795, against 0.762 for the single frame. The gain over the single frame is $+0.033$ (95\% interval over fires $+0.004$ to $+0.059$) for GRU $T=8$, $+0.033$ ($+0.005$ to $+0.060$) for LSTM $T=8$ and $+0.032$ ($+0.007$ to $+0.056$) for GRU $T=8$ with the max aggregator. The intervals for $T=4$ ($+0.027$ and $+0.020$) and for the $T=1$ head ($+0.006$) include zero, so the gain comes from the window, not from retraining the head on cached features. On validation the same pattern holds ($+0.019$ to $+0.026$ for $T=8$). The seed-to-seed standard deviation of test AP is 0.004 to 0.019, so differences below about 0.02 should not be read as real.
+
+\begin{table*}[t]
+\caption{Main results (healthy seeds, mean $\pm$ std), test at the operating points fixed on validation. ``Single'' is the single-frame DINOv2 encoder, whose alarm point has no false-alarm cap. Runs: seeds (healthy). P, R: precision and recall at the validation-tuned frame threshold; Det.5: share of fires detected within 5 minutes; FA/h: false-alarm events per camera-hour.}
+\label{tab:main}
+\centering\small
+\begin{tabular}{lcccccccccc}
+\toprule
+Model & Runs & Val AP & Test AP & Test AUC & P & R & F1 & pTTD (min) & Det.5 & FA/h \\
+\midrule
+Single (DINOv2) & 1 (1) & 0.876 & 0.762 & 0.724 & 0.678 & 0.662 & 0.670 & 4.56 & 0.79 & 4.86 \\
+Detector (YOLO11s) & 1 (1) & 0.761 & 0.690 & 0.646 & 0.662 & 0.475 & 0.553 & 12.30 & 0.51 & 2.12 \\
+$T=1$ head & 3 (2) & 0.877$\pm$0.007 & 0.769$\pm$0.003 & 0.715 & 0.680 & 0.599 & 0.636 & 6.44$\pm$1.04 & 0.67 & 3.64 \\
+GRU $T=8$, max aggr. & 3 (3) & 0.902$\pm$0.005 & 0.794$\pm$0.019 & 0.759$\pm$0.011 & 0.711 & 0.672 & 0.691 & 3.52$\pm$2.32 & 0.81 & 2.90 \\
+GRU $T=8$ & 3 (3) & 0.897$\pm$0.003 & 0.795$\pm$0.009 & 0.759$\pm$0.011 & 0.699 & 0.696 & 0.697 & 5.78$\pm$1.33 & 0.70 & 2.04 \\
+LSTM $T=8$ & 3 (3) & 0.895$\pm$0.002 & 0.795$\pm$0.004 & 0.764$\pm$0.004 & 0.750 & 0.611 & 0.674 & 7.82$\pm$0.46 & 0.60 & 2.03 \\
+LSTM $T=4$ & 3 (3) & 0.884$\pm$0.004 & 0.790$\pm$0.006 & 0.740$\pm$0.010 & 0.704 & 0.647 & 0.671 & 4.91$\pm$2.13 & 0.77 & 2.93 \\
+GRU $T=4$ & 3 (3) & 0.889$\pm$0.001 & 0.782$\pm$0.007 & 0.733$\pm$0.006 & -- & -- & 0.664 & 6.85$\pm$1.29 & 0.63 & 2.57 \\
+GRU $T=2$ & 3 (3) & 0.876$\pm$0.007 & 0.770$\pm$0.012 & 0.721$\pm$0.007 & -- & -- & 0.661 & 6.17$\pm$0.12 & 0.69 & 3.63 \\
+LSTM $T=2$ & 3 (3) & 0.879$\pm$0.008 & 0.773$\pm$0.008 & 0.721$\pm$0.008 & -- & -- & 0.656 & 6.35$\pm$0.26 & 0.68 & 3.52 \\
+CfC $T=2$ & 3 (2) & 0.881$\pm$0.000 & 0.768$\pm$0.011 & 0.716$\pm$0.007 & -- & -- & 0.635 & 5.74$\pm$0.65 & 0.73 & 2.65 \\
+CfC $T=8$ & 3 (1) & 0.889 & 0.758 & 0.739 & -- & -- & 0.674 & 5.95 & 0.65 & 1.61 \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{fig_seed_scatter.pdf}
+\caption{Test average precision of every DINOv2-cache run (three seeds per configuration). Black bars: mean of the healthy seeds. Collapsed seeds sit at chance. The dashed line is the single-frame encoder.}
+\label{fig:seeds}
+\end{figure*}
+
+\textbf{CfC against LSTM and GRU.} CfC collapsed to a constant score in 8 of its 12 DINOv2 runs, against none of the 18 GRU and LSTM runs of the main grid. Its healthy runs were not better (CfC $T=2$ test AP 0.768 against 0.770 for GRU and 0.773 for LSTM; the one healthy CfC $T=8$ run 0.758 against 0.795). We cannot say CfC is worse once trained, only that on this data and with our recipe it is unstable and shows no advantage. We did not tune a collapse fix beyond the defaults in our sweep.
+
+\subsection{Ablations}
+Table~\ref{tab:abl} lists seed-matched pairs. The CfC ablation is inconclusive because both sides collapse. Removing the $\Delta t$ input from the LSTM collapsed two of three seeds against none with it, and the one healthy seed was level (+0.007 validation AP), so on this evidence the gap input stabilizes training rather than raising accuracy. The max aggregator matches the transformer (validation AP $+0.005$, test AP $-0.001$, three of three healthy) and is simpler; the mean aggregator collapsed in two of three seeds. With three seeds none of this is significant.
+
+\begin{table}[t]
+\caption{Ablations (variant minus reference, same seed). Collapsed: seeds out of 3.}
+\label{tab:abl}
+\centering\small
+\begin{tabular}{lcccc}
+\toprule
+Pair & \multicolumn{2}{c}{Collapsed} & \multicolumn{2}{c}{$\Delta$AP, both healthy} \\
+ & ref. & var. & val & test \\
+\midrule
+CfC, no time-span & 2 & 2 & n/a & n/a \\
+LSTM, no $\Delta t$ input & 0 & 2 & +0.007 & $-0.015$ \\
+Mean aggregator & 0 & 2 & $-0.088$ & $-0.130$ \\
+Max aggregator & 0 & 0 & +0.005 & $-0.001$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Alarm operating points}
+Table~\ref{tab:alarm} and Fig.~\ref{fig:tradeoff} show the validation-chosen alarm points. At the same validation budget the best head (GRU $T=8$, max aggregator) alarms 3.5 minutes after ignition on test against 6.7 for the single-frame encoder, with fewer false-alarm events (2.90 against 4.38 per camera-hour). Three cautions apply. The seed standard deviation of pTTD is 2.0 to 2.3 minutes. False alarms per camera-hour are higher on test than on validation for every model, so the validation budget is not kept on test. And the alarm is on for a large share of the lead-in frames (0.53 for the best head on test), which an event count hides. Pressing the budget to one event per camera-hour raises the test pTTD of the best head to 7.6 minutes.
+
+\begin{table}[t]
+\caption{Validation-chosen alarm points under the baseline false-alarm cap (healthy runs; mean). Share: fraction of pre-ignition frames under alarm.}
+\label{tab:alarm}
+\centering\small
+\begin{tabular}{lccccc}
+\toprule
+ & \multicolumn{2}{c}{Val} & \multicolumn{3}{c}{Test} \\
+Model & pTTD & FA/h & pTTD & FA/h & Share \\
+\midrule
+GRU $T=8$, max & 3.22 & 2.49 & 3.52 & 2.90 & 0.53 \\
+LSTM $T=4$ & 4.61 & 2.61 & 4.91 & 2.93 & 0.44 \\
+GRU $T=8$ & 5.31 & 1.77 & 5.78 & 2.04 & 0.34 \\
+Single DINOv2 & 4.40 & 3.50 & 6.74 & 4.38 & 0.31 \\
+$T=1$ head & 5.59 & 3.28 & 6.44 & 3.64 & 0.29 \\
+Detector & 9.18 & 2.46 & 12.30 & 2.12 & 0.25 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{fig_tradeoff.pdf}
+\caption{Test pTTD against test false alarms per camera-hour at the three validation budgets (1, 2 and the baseline cap) for healthy runs.}
+\label{fig:tradeoff}
+\end{figure}
+
+\subsection{Why alarm metrics alone mislead}
+A model that outputs one constant score above $\theta$ alarms on every frame. That counts as a single false-alarm event per fire, so it meets any false-alarm budget and gets pTTD 0. The collapsed MobileNetV3 encoder shows a pTTD of 0.02 minutes and a detection rate of 1.0 on test for exactly this reason. We therefore flag collapsed runs and compare only healthy runs, report ROC-AUC and AP beside every alarm number, and report the share of lead-in frames under alarm.
+
+\subsection{Detector and explanations}
+The YOLO11s detector reaches mAP@50 of 0.851 for the smoke class and 0.791 over smoke and fire on the D-Fire test split, but only 0.260 on the 609 check frames of FIgLib (precision 0.361, recall 0.340). Used as a frame classifier, it reaches AP 0.761 and 0.690 on validation and test, below the DINOv2 encoder, and it detects 50.9\% of test fires within five minutes. D-Fire smoke is mostly close and large, whereas a young plume in an HPWREN image is a few faint pixels on a distant ridge, a gap other groups also report \cite{lostanlen2024}. Table~\ref{tab:xai} scores the heatmaps of the DINOv2 encoder on the 309 positive check frames that have a public smoke box: a hit is a brightest heatmap pixel inside a box. Grad-CAM hits on 48.2\% of frames, about 59 times a random point, and Grad-CAM++ on 23.3\%, even though the encoder never saw a smoke mask. Fig.~\ref{fig:cam} shows a hit and a miss; the miss is a fire whose box covers about 0.1\% of the frame and whose heatmap peak lands on bright haze.
+
+\begin{table}[t]
+\caption{Pointing game on 309 boxed check frames (9 fires).}
+\label{tab:xai}
+\centering\small
+\begin{tabular}{lccc}
+\toprule
+Method & Hits & Hit rate & $\times$ random \\
+\midrule
+Grad-CAM & 149 & 0.482 & 59.4 \\
+Grad-CAM++ & 72 & 0.233 & 28.7 \\
+Random point (box-area share) & -- & 0.0081 & 1.0 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{s9_fig1.jpg}\\[2pt]
+\includegraphics[width=\columnwidth]{s9_fig3.jpg}
+\caption{Top: Grad-CAM heatmaps of the main demo fire at +3 and +10 minutes after ignition. Bottom: a miss on a check fire; the public box is green, the heatmap peak is the white circle.}
+\label{fig:cam}
+\end{figure}
+
+\subsection{Cloud false alarms}
+Each of the 64 validation and 57 test fires was tagged cloudy or not from four pre-ignition frames (rule: low cloud, fog, a cloud bank or an overcast near the horizon or terrain in any frame; thin high cloud alone does not count). The tags were made with Claude's help, 47 of 121 fires are cloudy, and a second tagger, who tagged 20 randomly chosen fires without seeing the first tags, agrees on 17 of 20 (85.0\%, Cohen's $\kappa=0.667$). Two of those 20 fires had their first tags shown to the second tagger by mistake; on the other 18 the agreement is 15 of 18 (83.3\%, $\kappa=0.649$). All three disagreements go the same way: the human tagger marked fires with only high, thin cloud as cloudy and the first tagger as clear, so the cloudy set is conservative. With $n=20$ the interval for $\kappa$ is wide, and we call the cloud results indicative.
+
+Fig.~\ref{fig:cloud} shows the share of pre-ignition frames above each model's own threshold. DINOv2-based models fire more on cloudy than on clear fires (single-frame encoder 0.437 against 0.244 on test, about 1.8 times; GRU $T=8$ with the max aggregator 0.353 against 0.232; LSTM $T=8$ 0.255 against 0.179), the temporal heads keep a smaller gap but do not remove it, and the detector shows no gap (0.235 against 0.264). Thresholds differ between models, so the ratio within a model should be compared, not the levels across models.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{fig_cloud.pdf}
+\caption{Frame false-positive rate on pre-ignition frames of cloudy and clear fires (test, healthy runs; error bars: std over seeds).}
+\label{fig:cloud}
+\end{figure}
+
+\subsection{Speed}
+Table~\ref{tab:lat} gives forward-pass times for one frame (45 tiles; 50 warm-up and 200 timed iterations; model only, without image decoding or tiling). Cameras send about one frame per minute, so even the CPU pipeline runs in real time. The temporal head and the aggregator add under 1~ms on the GPU and about 9~ms on the CPU; the encoder dominates. A second CPU measurement on a laptop gave implausible values (a MobileNetV3 slower than DINOv2) and is excluded.
+
+\begin{table}[t]
+\caption{Latency per frame (mean $\pm$ std, ms), one workstation (RTX 5080 Laptop GPU; Intel Core Ultra 9 275HX CPU).}
+\label{tab:lat}
+\centering\small
+\begin{tabular}{lcc}
+\toprule
+Model & GPU & CPU \\
+\midrule
+MobileNetV3-Large encoder & 9.63$\pm$0.99 & 143.83$\pm$20.52 \\
+DINOv2 ViT-S/14 encoder & 50.63$\pm$2.04 & 872.21$\pm$47.02 \\
+DINOv2 + GRU $T=8$ + aggregator & 51.42$\pm$1.55 & 880.85$\pm$48.48 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Replay application}
+For people, a small web page replays a saved test fire frame by frame with the 45-tile score grid, the probability timeline, the alarm at the validation-tuned point, detector boxes and optionally a heatmap. It runs no model and needs no GPU. Its demo fires were chosen by eye before looking at any model output. On the main demo fire the GRU $T=8$ head alarms 176 seconds after the first visible plume.
+
+%==============================================================================
+\section{Discussion}
+\subsection{Innovation compared with existing solutions}
+SmokeyNet \cite{dewangan2022} and the Nemo and PYRONEAR benchmarks \cite{yazdi2022,lostanlen2024} are the closest solutions that are publicly available. SmokeyNet trains tile classifiers with the benchmark's tile labels and a fixed two-frame window; we train from frame labels only, treat the window length and the gap input as experimental variables, and compare liquid and recurrent heads on frozen cached features. Our numbers cannot be compared with its 82.59\% F1 because our split differs, and we do not claim to beat it. The new elements are (i)~the controlled comparison of CfC, LSTM and GRU with real time gaps for smoke, (ii)~the cached-feature design that makes such a study cheap, (iii)~the collapse-aware protocol, and (iv)~the cloud-stratified analysis with an independent tagger. The result for CfC is negative, which we consider a useful finding.
+
+\subsection{Sustainability}
+This work addresses early detection of forest fires and supports several United Nations Sustainable Development Goals: SDG~13 (climate action: wildfires emit carbon and early response limits burned area), SDG~15 (life on land: forest and habitat protection), SDG~11 (sustainable cities and communities: protecting communities at the wildland edge) and SDG~3 (good health: smoke exposure). It is a research prototype evaluated on archived data, not a deployed warning system, and we make no claim about lives or area saved. Its compute footprint is small by design: caching frozen features means the 42 temporal DINOv2 runs took about an hour in total, against 23.7 GPU-hours for one MobileNetV3 retraining; a deployed system would also need to keep false alarms low, since each costs an operator's attention.
+
+\subsection{Prospects for publication or competition}
+We think the study is at the level of a workshop paper on machine learning for climate and disaster response, mainly for its negative result on liquid networks, the collapse-aware protocol and the cloud analysis. A stronger submission would need more seeds, a completed encoder comparison with fine-tuning, a cleaner CfC recipe, test on the later 2022+ fires, and a comparison on SmokeyNet's own split. We know of no competition in which we have entered, and we do not expect to win one on accuracy.
+
+\subsection{Limitations}
+Three seeds and 57 test fires make most differences uncertain; our bootstrap covers fire sampling only. Every model loses accuracy from validation to test (GRU $T=8$ AP 0.897 to 0.795). The encoder comparison is one seed, the cloud tags are model-assisted with a 20-fire check, the detector is not adapted to HPWREN, and speed was measured on one machine. The temporal head's own tile output is not meaningful, because its tile loss sees only pre-ignition negatives, so the demo shows tile scores from the encoder.
+
+%==============================================================================
+\section{Lessons Learned and Technical Difficulties}
+\subsection{Technical difficulties}
+\emph{No pixel labels.} FIgLib's masks are not public and boxes exist for nine fires, so the encoder learns from frame labels; we resolved this with multiple-instance learning and with ranking metrics that expose failure. \emph{Collapse.} Our first models predicted smoke on almost every frame, and on a 50\%-positive split this looks like a respectable F1; adding ROC-AUC, AP and the always-positive baseline to every metrics file, and a linear probe on cached features, showed that the MobileNetV3 features were the problem. Collapse also affected CfC and several ablations by seed. \emph{Gameable alarm metrics.} The always-alarm effect described above was found only when we looked at the collapsed runs; we added the lead-in alarm share and a collapse flag. \emph{Irregular time.} A shape bug in the CfC library for irregular gaps was caught by our tests and fixed. \emph{Data access.} HPWREN index pages broke our first crawler, the box files for most fires are not public, and the official D-Fire link required a login, so we used a public mirror. \emph{One machine.} All data and checkpoints lived on one workstation; a restart killed the DINOv2 run after 7 of 20 epochs, so we kept its best checkpoint and later moved everything to a shared drive. \emph{Stale tables and mixed runs.} A results table mixed two MobileNet versions; we rebuilt tables from the metrics files and never quote the old one. \emph{Loading the real DINOv2 checkpoint} failed with the shared loader and had to be fixed, and validated on the real checkpoint.
+
+\subsection{Lessons and best practices}
+(1)~Never trust F1 on a balanced split; always report ranking metrics and the trivial baseline. (2)~Report collapsed runs separately and show every seed; a mean over a mixture of healthy and collapsed runs describes neither. (3)~Select on validation, score test once, and verify from stored predictions that the test file uses the validation point. (4)~Cache expensive frozen features; it turns a week of training into an hour. (5)~Make interfaces explicit with validators, so four people can work in parallel. (6)~Keep one shared status file that records what is done, open and next, with rules that avoid merge conflicts: edit only your own lines, add new rows at the top, merge the main branch before asking for review. (7)~Check numbers against the files that produced them before writing them down; we recomputed all 120 metrics files from the predictions and found no discrepancy, but we found stale tables and a wrong label that this check caught. (8)~Disclose AI assistance and keep a human check on it: we used a second human tagger for the model-assisted cloud labels.
+
+%==============================================================================
+\section{Conclusion}
+A frozen DINOv2 encoder with a window of eight frames detects smoke about three minutes earlier than the single-frame encoder at a comparable false-alarm budget, and ranks frames slightly better (about $+0.03$ AP), but the evidence rests on three seeds and 57 fires. Liquid CfC heads did not help: they were unstable and never better than GRU or LSTM. Evaluation needs care: collapsed models look good on F1 and on alarm metrics, and clouds raise false positives of DINOv2-based models by up to 1.8 times. We release the code, the tables and the checking tools so that the study can be repeated and extended.
+
+%==============================================================================
+\section*{CRediT Authorship Contribution Statement}
+Roles follow the CRediT taxonomy and are taken from the contribution records in the project repository (the status file and the pull-request history).
+\textbf{Ayush Gawai:} Data curation, Software (data pipeline, evaluation harness, replay application), Investigation (real-data training runs, test scoring, latency), Resources (compute), Visualization, Writing -- original draft (data, protocol and application sections).
+\textbf{Manav Patel:} Software (encoder and DINOv2 support, sweep launcher, latency harness), Validation (reproducibility checks), Investigation (collapse analysis, encoder comparison), Writing -- original draft (encoder section).
+\textbf{Naman Chheda:} Conceptualization, Methodology, Software (temporal models, alarm rule, sweep and analysis tools), Formal analysis (operating points, ablations, bootstrap, agreement), Project administration, Writing -- original draft and editing, Writing -- review and editing (all sections).
+\textbf{Mansi Verma:} Software (detector, Grad-CAM, tagging tools), Investigation (explanations, cloud tags), Data curation (cloud tags), Validation (references), Writing -- original draft (detector, explanation and cloud sections).
+
+\section*{Acknowledgments}
+We thank the HPWREN project for the FIgLib data. Generative AI use is disclosed in Appendix~B.
+
+\bibliographystyle{IEEEtran}
+\bibliography{references}
+
+%==============================================================================
+\appendices
+\section{How the Rubric Criteria Were Met}
+The criteria are listed in the order of the course rubric. ``Evidence'' names files or sections the teaching team can open; we state limitations where they apply.
+\textbf{Access for the teaching team:} the source repository is \url{https://github.com/NAMAN-CHHEDA/smokesentry} and the shared data and runs folder is \url{https://drive.google.com/drive/folders/1vn7XEc-CghEaomRcss9RIXQyFxxSISfK}. [To confirm before submission: both are shared with the instructor and teaching assistants.]
+
+\begin{description}
+\item[1. Report (format, completeness, language, plagiarism).] The report is in the IEEE Computer Society journal format, with abstract, keywords, related work, method, setup, results, discussion, conclusion, CRediT statement, references and these appendices. It contains no code and no screenshots; the two qualitative images in Fig.~\ref{fig:cam} are model-output overlays that cannot be shown otherwise. The main text is longer than six pages without appendices and references [page count to confirm after compiling]. The prose is written by the authors with AI assistance (Appendix~B); no passage is copied from a source, and references follow the template's style. Limitation: we have not run a similarity check.
+\item[2. Sustainability.] Section VI-B maps the work to SDG 13, 15, 11 and 3 and states that it is a prototype with no deployment claim; Section VI-B also gives the compute footprint (8.7 and 23.7 GPU-hours for the two encoder trainings, about one hour for 42 temporal runs). Evidence: training logs in the shared runs folder (\texttt{train\_log.csv} of each encoder run).
+\item[3. Lessons learned.] Section VII lists technical difficulties and eight lessons and best practices, each tied to something that happened (collapse, stale tables, restart, loader bug).
+\item[4. Prospects of winning a competition or publishing.] Section VI-C gives an honest assessment: workshop level at best, with the missing steps listed. We do not claim a competition entry.
+\item[5. Innovation.] Section VI-A states what is new (controlled CfC/LSTM/GRU comparison with real time gaps, cached-feature design, collapse-aware protocol, cloud-stratified analysis with a second tagger) and compares with SmokeyNet, Nemo and PYRONEAR, which are available online; Section II-E positions the work. Limitation: the main result for CfC is negative, and our F1 is not comparable with published numbers.
+\item[6. Evaluation of performance.] We report ROC-AUC, AP, precision, recall, F1 and accuracy-style measures (Tables~\ref{tab:main} and \ref{tab:alarm}), time to detection and penalized TTD, detection rates within 2 and 5 minutes, false-alarm events and per camera-hour, the share of lead-in frames under alarm, cloud-stratified false-positive rates, detector mAP@50 and mAP@50-95, a pointing game for explanations, bootstrap intervals over fires, seed-level results, and latency. Evidence: the metrics files of all 120 evaluated runs and the derived tables in the shared \texttt{runs/} folder (\texttt{n3}, \texttt{n4}, \texttt{cloud}). Limitation: three seeds, 57 test fires.
+\item[7. Technical difficulty.] Section VII-A describes weak supervision, collapse detection, gameable alarm metrics, irregular time gaps, data access, single-machine risk and stale results. The code base has 313 automated tests, shared interface validators and a documented review process (over thirty merged pull requests). Evidence: the repository.
+\item[8. Used LaTeX.] The \texttt{.tex} and \texttt{.bib} sources use the IEEEtran class (Computer Society journal option) and are submitted with the PDF.
+\item[9. Literature survey.] Section II has five subsections (systems and benchmarks, temporal and continuous-time models, encoders, explainability, positioning) covering the 17 papers of our earlier review and the later additions. All references are cited in the template's numeric style. Limitation: we may have missed relevant work, and the numbers quoted in the review paragraphs were taken from the papers' abstracts and not re-derived.
+\end{description}
+
+\section{Tools Used, Including Generative AI}
+\textbf{Software and hardware:} Python, PyTorch, the timm and ncps libraries (DINOv2 and CfC), Ultralytics YOLO11, scikit-learn, NumPy and pandas, Matplotlib (all figures except the two qualitative images), FastAPI (replay page), pytest and ruff, Git and GitHub with continuous integration, Google Drive and Colab (backup compute), Kaggle (second-encoder runs), Overleaf and LaTeX (this report). Training used one RTX 5080 laptop GPU and cloud GPUs.
+
+\textbf{Generative AI:} Claude and Claude Code (Anthropic) were used for code generation and review, for the analysis scripts, for drafting and editing the text of this report and of section drafts, for explaining technical concepts, for checking citations against Crossref and arXiv, and for tagging the cloud-cover labels. All reported numbers were copied from files produced by our evaluation code and checked by a person; the cloud tags were checked by an independent human tagger on 20 fires; and the text was assembled and checked against the source files by one author (N.C.). We did not use generative AI to invent data, results or references.
+
+\section{Artifacts and Sizes}
+\textbf{In the repository:} source code, configuration files, tests, the status file and the report sources. \textbf{On the shared drive:} the \texttt{runs/} folder with every run (74 checkpoints, 124 prediction files, 129 JSON files; about 430~MB uncompressed, mostly checkpoints and predictions), the cached DINOv2 features, the frame and index files, derived result tables and the demo recording. Model checkpoints are kept on the drive because of their size (88.7~MB for the DINOv2 head, 13.1~MB for MobileNetV3), not in the repository or this report. The PDF and sources are below 1~MB.
+
+\end{document}
