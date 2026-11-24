@@ -28,7 +28,7 @@ intervals.
 3. CfC did not beat GRU or LSTM: it collapsed to a constant output in 8 of 12 runs, and its healthy
    runs were not better.
 4. Clouds are a real false-alarm source: DINOv2-based models fire about 1.3 to 1.8 times as often on
-   the lead-in frames of cloudy fires as on clear ones on test (provisional, see 3.7).
+   the lead-in frames of cloudy fires as on clear ones on test (provisional, see 3.8).
 
 ## 2. Progress toward the goal
 
@@ -175,18 +175,61 @@ A model that outputs one constant score above theta alarms on every frame. That 
 pTTD 0. The collapsed MobileNet encoder shows pTTD 0.02 and a detect rate of 1.0 on test for exactly this reason. We therefore flag collapsed runs (validation ROC-AUC below 0.70) and
 compare only healthy runs, and we report ROC-AUC and AP beside every alarm number.
 
-### 3.6 Detector and explainability (Mansi)
+### 3.6 Detector (YOLO11s) (Mansi, S-9)
 
-- **D-Fire detector (YOLO11s, 60 epochs).** Test mAP@50: smoke class 0.851, all classes 0.791 (`smokesentry_meta.json`).
-- **On FIgLib frames without fine-tuning** (frame score = highest box confidence): validation AP 0.761 and test AP 0.690 (ROC-AUC 0.734 and 0.646), so it ranks smoke below the
-  DINOv2 encoder. On the 9 check fires (609 frames) with public boxes, box mAP@50 is 0.260 (precision 0.361, recall 0.340).
-- **Grad-CAM on the DINOv2 encoder** (309 boxed check frames): the peak lands inside a smoke box on 149 of 309 frames (0.482) for Grad-CAM and 72 of 309 (0.233) for Grad-CAM++,
-  against 0.008 for a random point weighted by box area.
+**What we trained.** We trained YOLO11s (Jocher & Qiu, 2024) on the D-Fire dataset (de Venâncio et al., 2022) for 60 epochs at image size 640, batch 16, using the Hugging Face mirror of D-Fire because the authors’ download link returned 403 (17,221 training and 4,306 test images). We chose a small recent YOLO because recent comparisons found the YOLO11 family strong on smoke and fire benchmarks, including D-Fire (Alkhammash, 2025), and because recall-oriented YOLO models give a balanced precision and recall for early wildfire detection (Casas et al., 2023).
 
-### 3.7 Cloud false alarms (provisional)
+**Result on its own domain.** On the D-Fire test split the detector reaches mAP@50 0.851 for the smoke class (precision 0.831, recall 0.798, mAP@50-95 0.534) and 0.791 over smoke and fire (runs/det-yolo11s-dfire-s0/smokesentry_meta.json). This is in line with the YOLO11 results reported by Alkhammash (2025) on D-Fire.
 
-We tagged all 121 validation and test fires as cloudy or clear from four pre-ignition frames each (47 cloudy), with Claude's help. The rate below is the share of
-pre-ignition frames above the model's own threshold (healthy runs, mean ± std over seeds).
+Result on FIgLib (E5). We did not fine-tune the detector on FIgLib (decision log, Nov 22). HPWREN publishes bounding boxes for only nine fires, and those nine form our check set, so training on them would remove our only way to test box quality. A third-party box set for FIgLib training fires exists, but it gives no licence, does not list which fires are boxed, and uses its own split, so its fires could overlap our validation or test fires. We therefore used the D-Fire weights as they are and measured the domain gap.
+
+**Boxes.** On the 609 frames of the nine boxed check fires, box mAP@50 is 0.260 (mAP@50-95 0.066, precision 0.361, recall 0.340; runs/det-yolo11s-dfire-figlib-s0-20261116/check_box_map.json). That is less than a third of its D-Fire score.
+
+**Frames.** Used as a frame classifier (frame score = the confidence of its most confident smoke box, threshold and alarm rule tuned on validation), the detector reaches average precision 0.761 and ROC-AUC 0.734 on validation and 0.690 and 0.646 on test (metrics_val.json, metrics_test.json of the same run). The frozen DINOv2 tile encoder reaches 0.762 average precision on test, and GRU T8 on its features 0.795 ± 0.009 over three seeds.
+
+**Alarms.** On test the detector raises 2.122 false alarms per camera-hour (79 events), detects 50.9% of fires within five minutes and has a penalized time to detection of 12.298 minutes, the slowest of the single-frame models.
+
+**Reading.** D-Fire smoke is mostly close to the camera and covers a large part of the image, while an HPWREN plume in its first minutes is a few faint pixels on a distant ridge. The detector learned the first kind well and transfers poorly to the second. This matches the gap other groups report when a detector trained on one smoke dataset is tested on another (Lostanlen et al., 2024). In SmokeSentry the detector therefore only draws boxes in the replay app as a visual aid; it is not part of the alarm decision.
+
+### 3.7 Explanations: Grad-CAM and Grad-CAM++ (Mansi, S-9)
+
+**Method.** For every tile we compute a Grad-CAM (Selvaraju et al., 2017) or Grad-CAM++ (Chattopadhay et al., 2018) map of the tile encoder’s smoke logit. For the frozen DINOv2 ViT-S/14 encoder (Oquab et al., 2024) we take the gradients at the first layer norm of the last transformer block and reshape the 256 patch tokens into a 16 × 16 grid. Tile maps are weighted by the tile’s smoke probability and stitched into one full-frame heatmap (overlaps averaged). We explain the encoder run encoder-dinov2s-frozen-s0-20261117, the encoder used for the demo. Because the main code could not yet load a real DINOv2 checkpoint, we added a loader to the explain module (PR #25). On five test frames of the main demo fire its tile probabilities match the saved preds_test.parquet to within 0.0001, so the heatmaps explain exactly the model whose scores we report.
+
+**Pointing game.** On the 309 positive check frames that have a public smoke box, a frame is a hit when the brightest heatmap pixel falls inside a box. A uniformly random point hits with probability equal to the share of the frame that the boxes cover, which we average over the same frames as the baseline.
+
+| method | frames | fires | hits | hit rate | × random |
+|---|---|---|---|---|---|
+| Grad-CAM | 309 | 9 | 149 | 0.482 | 59.4 |
+| Grad-CAM++ | 309 | 9 | 72 | 0.233 | 28.7 |
+| random point | 309 | 9 |  | 0.0081 | 1.0 |
+
+Source: runs/xai-check-dinov2s-frozen-table/pointing_table.csv, built by smokesentry.explain.pointing_table from the two runs’ pointing.csv and pointing_baseline.csv.
+
+**Reading.** The smoke boxes cover on average 0.81% of a frame, so a random point almost never hits. The brightest Grad-CAM pixel lands inside a box on 149 of 309 frames (48.2%), about 59 times the random rate; Grad-CAM++ hits 72 frames (23.3%), about 29 times. The encoder therefore attends to the smoke far more often than chance, even though it was trained without any smoke mask. With a single brightest-point test, plain Grad-CAM localizes better than Grad-CAM++ here; Grad-CAM++ tends to spread its map over several regions, and every spread peak outside the box is a miss. Hits rise as the plume grows: 12 of 45 frames (26.7%) in the first five minutes after ignition, 12 of 39 (30.8%) from five to ten minutes, 35 of 75 (46.7%) from ten to twenty, and 90 of 150 (60.0%) after twenty minutes (Grad-CAM). Eight of the nine fires have hit rates between 39% and 86%; on 20160711_FIRE_ml-n-mobo-c Grad-CAM never hits (0 of 41), because the box covers about 0.1% of the frame on a distant ridge and the peak lands on bright haze along the horizon at the right edge of the image. For comparison, the earlier MobileNetV3 encoder (mnv3l-v1, whose scores barely separated smoke from no smoke) reached 3.2% with Grad-CAM on the same frames. Two things make this test strict: the boxes are tight around faint smoke, and the encoder never saw a smoke mask, only frame labels through multiple-instance learning. A heatmap peak just outside the box on the plume’s edge counts as a miss.
+
+Figures. Figure 1 shows the main demo fire 20190930_FIRE_om-s-mobo-c three and ten minutes after ignition: the heatmap is on a faint wisp behind the ridge at +3 minutes and on the plume at +10 minutes, where the encoder scores 1.00. Figure 2 shows the cloudy demo fire 20180827_Holyflareup_sp-e-mobo-c four minutes before ignition: the encoder already scores 0.92 (preds_test.parquet) and the heatmap lies on the low cloud bank on the horizon, a cloud false alarm that motivates Section 3. Figure 3 is the miss case on 20160711_FIRE_ml-n-mobo-c (green box = public smoke box, white circle = heatmap peak). The 241 heatmaps of the three demo fires (runs/xai-demo-dinov2s-frozen-gradcam/) feed the replay app’s heatmap toggle.
+
+![Figure 1. Main demo fire, +3 and +10 minutes after ignition, with Grad-CAM heatmaps.](figures/s9_fig1.jpg)
+
+*Figure 1. Main demo fire `20190930_FIRE_om-s-mobo-c`, +3 and +10 minutes after ignition, with Grad-CAM heatmaps.*
+
+![Figure 2. Cloudy demo fire, 4 minutes before ignition.](figures/s9_fig2.jpg)
+
+*Figure 2. Cloudy demo fire `20180827_Holyflareup_sp-e-mobo-c`, 4 minutes before ignition: the encoder scores 0.92 and the heatmap lies on the cloud bank.*
+
+![Figure 3. A miss: the public box covers about 0.1% of the frame.](figures/s9_fig3.jpg)
+
+*Figure 3. A miss on `20160711_FIRE_ml-n-mobo-c`: the public box (green) covers about 0.1% of the frame; the heatmap peak (white circle) lands on bright haze.*
+
+### 3.8 Cloud false alarms, provisional (Mansi, S-9; table by Naman)
+
+Low cloud and fog are the most common source of false alarms in camera-based smoke detection; SmokeyNet’s authors estimate that removing cloud false positives would raise its precision to 94.8% (Dewangan et al., 2022). To measure this for our models, each of the 64 validation and 57 test fires was tagged as cloudy or not from four evenly spaced pre-ignition frames, before looking at any model output (data/splits/cloud_tags_v1.csv, PR #33). The tags are Claude-assisted: Claude (Anthropic) tagged each contact sheet under the rule below, and the independent human check is the agreement test described at the end of this paragraph. A fire is cloudy when low cloud, fog, a cloud bank or an overcast is visible near the horizon or terrain in any of the four frames; thin high cloud alone does not count. 47 of the 121 fires are cloudy (23 validation, 24 test). Nine tags are marked as marginal in the file’s notes, and nine fires are night scenes where cloud cannot be judged; these are tagged as not cloudy. Three September 2020 fires show a uniform grey sky that may be a smoke pall from other fires rather than cloud; they are tagged cloudy and noted. A second tagger (Naman) is re-tagging 20 randomly chosen fires (seed 255) without seeing these tags, to measure agreement: [fill: agreement and Cohen’s kappa]. Until that check is in, the cloud false-alarm numbers below are provisional.
+
+run_eval reports cloud_fa_rate, the share of pre-ignition frames of cloudy fires whose smoke probability is above the frame threshold tuned on validation. For the frozen DINOv2 encoder (threshold 0.48) it is 0.301 on validation and 0.437 on test (metrics_val.json, metrics_test.json of encoder-dinov2s-frozen-s0-20261117 after --rescore; no other metric changed; Naman recomputed both values independently and they match). Computed the same way on the clear fires, the rate is 0.152 on validation and 0.244 on test, so on test a cloudy lead-in raises the chance that a single frame is flagged as smoke before any fire exists by about 1.8 times (0.437 / 0.244). The heatmap in Figure 2 shows one such case: the encoder looks at the cloud bank.
+
+Naman rescored all 120 metrics files with these tags (CONTEXT.md, “Cloud false-alarm rate (Nov 24, provisional)”; mean ± std over the healthy seeds). The temporal models keep the gap. On test, GRU T8, the model whose alarm rule brings false alarms down from 4.861 per camera-hour for the encoder to 2.041 ± 0.607, has a cloudy rate of 0.353 ± 0.028 against 0.280 ± 0.021 on clear fires (about 1.3 times); GRU T8 with the max aggregator has 0.353 ± 0.046 against 0.232 ± 0.017 (about 1.5 times), and LSTM T8 has 0.255 ± 0.041 against 0.179 ± 0.012 (about 1.4 times). So the temporal head lowers the cloud penalty but does not remove it: clouds are still the main source of frame-level false positives. The YOLO11s detector does not show the gap (0.235 cloudy against 0.264 clear on test), which fits a model that looks for smoke-shaped boxes rather than a bright, low-contrast tile. Each rate is a frame-level rate at that model’s own val-tuned threshold, not a count of alarm events, and the thresholds differ between models, so the cloudy/clear ratio should be compared within a model, not the rates across models.
+
+Naman's rescore of the same quantity for the main models (healthy runs, mean ± std over seeds; test and validation; from `runs/*/metrics_*.json` and `preds_*.parquet`):
 
 | Model | Test, cloudy fires | Test, clear fires | Val, cloudy | Val, clear |
 |---|---|---|---|---|
@@ -196,10 +239,9 @@ pre-ignition frames above the model's own threshold (healthy runs, mean ± std o
 | LSTM T8 | 0.255 ± 0.041 | 0.179 ± 0.012 | 0.115 ± 0.027 | 0.080 ± 0.007 |
 | Detector | 0.235 | 0.264 | 0.192 | 0.213 |
 
-DINOv2-based models fire more on cloudy lead-ins (the single-frame encoder about 1.8 times as often on test); the detector does not show the gap. Compare the ratio inside a
-model, not levels across models, since thresholds differ. The numbers stay provisional until an independent second tagger labels 20 fires **[TODO Naman: 20 tags, then percent agreement and Cohen's kappa; Mansi's S-9 section has the method]**.
+The numbers stay provisional until an independent second tagger labels 20 fires **[TODO Naman: 20 tags, then percent agreement and Cohen's kappa; two of the 20 fires were exposed, see the note in `CONTEXT.md`]**.
 
-### 3.8 Speed
+### 3.9 Speed
 
 Forward pass only, one frame of 45 tiles, 50 warm-up and 200 timed iterations, one Windows workstation (RTX 5080 Laptop GPU, Intel Core Ultra 9 275HX CPU).
 
@@ -212,14 +254,14 @@ Forward pass only, one frame of 45 tiles, 50 warm-up and 200 timed iterations, o
 Cameras send about one frame a minute, so even the CPU pipeline (under 1 s) runs in real time. A second machine (Manav's laptop) gave implausible CPU numbers and is being rerun
 **[TODO Manav]**. The pipeline JSON labels its head `none` because it was written before the label fix; the timed head was the GRU.
 
-### 3.9 Replay demo (Ayush)
+### 3.10 Replay demo (Ayush)
 
 A FastAPI page replays a saved test fire frame by frame with the 45-tile score grid, the probability timeline, the alarm (the validation-tuned point), detector boxes and, optionally,
 a Grad-CAM heatmap; it runs no model and needs no GPU. Demo fires were picked by eye before looking at any model output: `20190930_FIRE_om-s-mobo-c`, `20180827_Holyflareup_sp-e-mobo-c` and
 `20190716_Riverfire_rm-w-mobo-c`. A 52-second backup recording is on the team Drive. The temporal head's own tile output is not meaningful (its tile loss sees only pre-ignition negatives), so the grid shows the encoder's tile scores.
 The heatmap toggle needs the Grad-CAM images (Mansi's zips) unpacked into the explanation run folder **[TODO Ayush]**.
 
-### 3.10 Reproducibility (Manav)
+### 3.11 Reproducibility (Manav)
 
 On a fresh clone with a new environment (macOS, Python 3.12), install, fake data, the tests and the full smoke script pass. Rescoring Ayush's MobileNet predictions with `run_eval` reproduced validation F1 0.6704684317718942 and test
 F1 0.6717329757115184 bit for bit. We also recomputed all 120 validation and test metrics files on the Drive runs folder from their prediction files, and they match; every test file uses the operating
@@ -261,4 +303,4 @@ The reference list is in `docs/references.md` (APA 7, 25 entries); the report ma
 
 - Code, tagging support and drafting used Claude Code (Anthropic). The cloud tags and the references check were produced with Claude's help; each teammate's section lists what they wrote themselves **[TODO each: disclosure sentence]**.
 - Every result in this report comes from files produced by `smokesentry.eval.run_eval` or from tables generated from them; the sources are the Drive runs folder of 2026-11-24, `CONTEXT.md` ("FOR THE REPORT"), `docs/m8_encoder_sources.md` and `docs/e1_analysis/e1_analysis.md`.
-- Mansi's S-9 section and Ayush's A-11 section (Drive `report/`) are the longer versions of 3.6, 3.7, 2.2 and 3.9 **[TODO Naman: merge Mansi's text once received]**.
+- Sections 3.6 to 3.8 are Mansi's S-9 text (v3, 2026-11-24), merged here with her figures; Ayush's A-11 section (Drive `report/`) is the longer version of 2.2, 2.3 and 3.10.
