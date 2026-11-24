@@ -15,6 +15,7 @@ from torchvision.models import MobileNet_V3_Large_Weights, mobilenet_v3_large
 from smokesentry.data.tiling import TILE
 
 ENCODER_NAMES = ("mnv3l", "dinov2s-frozen", "dinov2s-ft4")
+DINO_ENCODER_NAMES = ("dinov2s-frozen", "dinov2s-ft4")
 DINO_PATCH = 14
 DINO_DEPTH = 12  # ViT-S/14 block count (facebookresearch/dinov2 dinov2_vits14)
 
