@@ -7,7 +7,7 @@
 <p align="center"><strong>AI-powered early wildfire smoke detection from remote cameras.</strong></p>
 
 <p align="center">
-  <a href="https://youtu.be/-1KdbJYoFGY?si=o7gQJkvoWPv56ru9"><img src="https://img.shields.io/badge/%E2%96%B6%20Watch%20the%20demo-YouTube-c4302b" alt="Watch the demo on YouTube"></a>
+  <a href="https://youtu.be/-1KdbJYoFGY"><img src="https://img.shields.io/badge/%E2%96%B6%20Watch%20the%20demo-YouTube-c4302b" alt="Watch the demo on YouTube"></a>
   <img src="https://img.shields.io/badge/python-3.11%2B-3776ab" alt="Python 3.11+">
   <a href=".github/workflows/ci.yml"><img src="https://img.shields.io/badge/tests-313%20passing-2ea44f" alt="Tests: 313 passing (pytest)"></a>
   <img src="https://img.shields.io/badge/lint-ruff-261230" alt="Linted with ruff">
@@ -21,7 +21,7 @@ network (the FIgLib dataset), using only frame-level labels. A course project fo
 (Group 6).
 
 <p align="center">
-  <a href="https://youtu.be/-1KdbJYoFGY?si=o7gQJkvoWPv56ru9"><strong>▶ Watch the demo</strong></a>
+  <a href="https://youtu.be/-1KdbJYoFGY"><strong>▶ Watch the demo</strong></a>
   &nbsp;·&nbsp;
   <a href="#quick-start">Quick start</a>
   &nbsp;·&nbsp;
@@ -88,7 +88,7 @@ repository:
   </tr>
 </table>
 
-<p align="center"><a href="https://youtu.be/-1KdbJYoFGY?si=o7gQJkvoWPv56ru9">▶ Watch the dashboard move from camera input to an alert</a></p>
+<p align="center"><a href="https://youtu.be/-1KdbJYoFGY">▶ Watch the dashboard move from camera input to an alert</a></p>
 
 ## How it works
 
@@ -111,8 +111,8 @@ flowchart LR
 | **Temporal GRU** | A GRU reads each tile's last 8 features together with the real time gaps between frames; a cross-tile transformer combines the 45 tiles into one smoke probability. LSTM and CfC heads were studied too. |
 | **Alert** | An alarm fires when the score is at or above θ for k consecutive frames after ignition. θ and k are chosen on validation only, never on test. |
 
-A YOLO11s detector (trained on D-Fire) and Grad-CAM heatmaps feed the replay dashboard only;
-they never decide the alarm. The full design is in
+A YOLO11s detector (trained on D-Fire) and Grad-CAM heatmaps are optional evidence layers for the
+replay app; they never decide the alarm. The full design is in
 [`docs/SYSTEM_DESIGN.html`](docs/SYSTEM_DESIGN.html).
 
 ## Model and engineering findings
@@ -252,7 +252,7 @@ alarm defaults from that run's `metrics_val.json`. Test-split demo fires, picked
 looking at any model output: `20190930_FIRE_om-s-mobo-c` (developing plume),
 `20180827_Holyflareup_sp-e-mobo-c` (low cloud before ignition) and
 `20190716_Riverfire_rm-w-mobo-c` (missing frames, 120 s gaps). Replay reads saved files and does
-not need a GPU; optional detector boxes and heatmaps appear when their run folders are present.
+not need a GPU.
 </details>
 
 ## Repository structure
@@ -302,10 +302,10 @@ CONTEXT.md       the team's shared status file; read it first
 See SmokeSentry move from camera input to an AI-verified smoke alert on a real archived fire.
 
 <p align="center">
-  <a href="https://youtu.be/-1KdbJYoFGY?si=o7gQJkvoWPv56ru9">
+  <a href="https://youtu.be/-1KdbJYoFGY">
     <img src="https://img.youtube.com/vi/-1KdbJYoFGY/maxresdefault.jpg" width="720" alt="SmokeSentry demo video on YouTube">
   </a>
-  <br><a href="https://youtu.be/-1KdbJYoFGY?si=o7gQJkvoWPv56ru9">https://youtu.be/-1KdbJYoFGY</a>
+  <br><a href="https://youtu.be/-1KdbJYoFGY">https://youtu.be/-1KdbJYoFGY</a>
 </p>
 
 ## Team
