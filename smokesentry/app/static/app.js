@@ -265,6 +265,7 @@ function frameState(t, i) {
 function renderPanel(t, i, fire, off) {
   const s = frameState(t, i), g = state.grid;
   setPanel(s.kind, s.label, s.why);
+  maybeSoundAlarm(s.kind, fire, $("run") ? $("run").value : "");
   const n = t.offsets.length;
   setText("panelFrame", `Frame ${i + 1} of ${n}`);
   const p = t.p_smoke ? t.p_smoke[i] : null;
@@ -638,3 +639,67 @@ if (document.addEventListener) {
     reportError(e);
   }
 })();
+
+// ---------- alarm sound ----------
+// Plays a short 6-second tone the first time a fire's alarm is shown in this page.
+// Browsers only allow sound after a click on the page, so the first click on the toggle or
+// the test button (or any earlier click) unlocks it.
+const ALARM_SECONDS = 6;
+let alarmSoundOn = true, alarmSoundKey = null, alarmCtx = null, alarmOsc = null;
+
+function unlockAlarmSound() {
+  // Creating or resuming the audio context inside a click makes later automatic sound allowed.
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    if (!alarmCtx) alarmCtx = new AC();
+    if (alarmCtx.state === "suspended") alarmCtx.resume();
+  } catch (e) { /* unavailable */ }
+}
+
+function stopAlarmSound() {
+  try { if (alarmOsc) alarmOsc.stop(); } catch (e) { /* already stopped */ }
+  alarmOsc = null;
+}
+
+function playAlarmSound() {
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    if (!alarmCtx) alarmCtx = new AC();
+    if (alarmCtx.state === "suspended") alarmCtx.resume();
+    stopAlarmSound();
+    const osc = alarmCtx.createOscillator(), gain = alarmCtx.createGain();
+    osc.type = "square";
+    gain.gain.value = 0.05;
+    osc.connect(gain);
+    gain.connect(alarmCtx.destination);
+    const t0 = alarmCtx.currentTime;
+    for (let s = 0; s < ALARM_SECONDS; s += 0.5) {
+      osc.frequency.setValueAtTime(Math.round(s) % 2 === 0 ? 880 : 660, t0 + s);
+    }
+    osc.start(t0);
+    osc.stop(t0 + ALARM_SECONDS);
+    alarmOsc = osc;
+    osc.onended = () => { if (alarmOsc === osc) alarmOsc = null; };
+  } catch (e) {
+    /* audio blocked or unavailable: the rest of the page still works */
+  }
+}
+
+function maybeSoundAlarm(kind, fire, run) {
+  if (kind !== "alarm") return;
+  const key = `${fire}|${run}`;
+  if (!alarmSoundOn || alarmSoundKey === key) return;
+  alarmSoundKey = key;
+  playAlarmSound();
+}
+
+$("soundToggle").addEventListener("click", () => {
+  alarmSoundOn = !alarmSoundOn;
+  if (alarmSoundOn) unlockAlarmSound(); else stopAlarmSound();
+  $("soundToggle").textContent = `Alarm sound: ${alarmSoundOn ? "on" : "off"}`;
+  $("soundToggle").setAttribute("aria-pressed", String(alarmSoundOn));
+});
+
+$("soundTest").addEventListener("click", () => { unlockAlarmSound(); playAlarmSound(); });
