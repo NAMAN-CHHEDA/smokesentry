@@ -7,273 +7,499 @@
   <title>SmokeSentry replay</title>
   <style>
     :root {
-      --bg: #080b0f; --surface: #11171d; --surface-2: #182128; --surface-3: #1f2a32;
-      --fg: #f5f7f6; --fg-2: #aebab6; --fg-3: #8794a0;
-      --line: rgba(230, 240, 236, 0.12); --line-strong: rgba(230, 240, 236, 0.22);
-      --accent: #18a889; --accent-fg: #06201a; --blue: #4a86d9;
-      --ember: #d98235; --garnet: #e0707d; --sage: #4d9a78; --neutral: #7f8a87;
-      --r-lg: 24px; --r-md: 18px; --r-sm: 12px;
-      --shadow: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 18px 40px -24px rgba(0, 0, 0, 0.8);
+      --bg: #080b0f; --surface: #11171d; --surface-2: #182128; --surface-3: #212c34;
+      --fg: #f4f7f5; --fg-2: #aebab6; --fg-3: #8a9893;
+      --line: rgba(220, 235, 230, 0.12); --line-strong: rgba(220, 235, 230, 0.22);
+      --teal: #18a889; --teal-fg: #04201a; --blue: #4d86d8; --blue-2: #79a6e6;
+      --amber: #d28a35; --amber-2: #f0c391; --garnet: #b83b4a; --garnet-2: #f2b8c0;
+      --sage: #4d9877; --sage-2: #b9e0cd;
+      --r-xl: 22px; --r-lg: 18px; --r-md: 14px; --r-sm: 10px;
+      --shadow: 0 1px 0 rgba(255, 255, 255, 0.035) inset, 0 20px 44px -28px rgba(0, 0, 0, 0.9);
       --ease: cubic-bezier(0.22, 1, 0.36, 1);
-      --font: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", "Segoe UI", system-ui, sans-serif;
+      --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", system-ui, sans-serif;
+      --display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", "Segoe UI", system-ui, sans-serif;
       --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
-      --alarm: #d98235; --muted: #8794a0; --line-c: rgba(230, 240, 236, 0.22);
+      /* canvas tokens read by app.js */
+      --c-grid: rgba(220, 235, 230, 0.10); --c-axis: #8a9893; --c-score: #18a889;
+      --c-thr: #d28a35; --c-alarm: #d6596a; --c-ign: #aebab6; --c-cur: #f4f7f5;
+      --c-post: rgba(77, 134, 216, 0.07); --c-fa: #d28a35;
       color-scheme: dark;
     }
     * { box-sizing: border-box; }
     html { -webkit-text-size-adjust: 100%; }
     body { margin: 0; font: 15px/1.5 var(--font); background: var(--bg); color: var(--fg);
-           -webkit-font-smoothing: antialiased; font-variant-numeric: tabular-nums; }
+           -webkit-font-smoothing: antialiased; font-variant-numeric: tabular-nums; overflow-x: hidden; }
+    h1, h2, h3 { font-family: var(--display); margin: 0; }
     .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden;
                clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
-    .skip { position: absolute; left: 16px; top: -48px; background: var(--accent); color: var(--accent-fg);
-            padding: 8px 14px; border-radius: 10px; z-index: 10; transition: top .2s var(--ease); }
+    .skip { position: absolute; left: 16px; top: -48px; background: var(--teal); color: var(--teal-fg);
+            padding: 8px 14px; border-radius: 10px; z-index: 20; transition: top .2s var(--ease); }
     .skip:focus { top: 12px; }
-    :focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+    :focus-visible { outline: 2px solid var(--blue-2); outline-offset: 2px; }
+    .mono { font-family: var(--mono); font-size: 0.86em; }
 
-    /* top bar */
-    .topbar { position: sticky; top: 0; z-index: 5; backdrop-filter: saturate(1.4) blur(14px);
-              background: rgba(8, 11, 15, 0.82); border-bottom: 1px solid var(--line); }
-    .topbar-in { max-width: 1760px; margin: 0 auto; padding: 12px 28px; display: flex; gap: 20px;
-                 align-items: center; justify-content: space-between; }
+    /* ---------- top bar ---------- */
+    .topbar { position: sticky; top: 0; z-index: 10; backdrop-filter: saturate(1.4) blur(16px);
+              -webkit-backdrop-filter: saturate(1.4) blur(16px);
+              background: rgba(8, 11, 15, 0.8); border-bottom: 1px solid var(--line); }
+    .wrap { max-width: 1680px; margin: 0 auto; padding-left: 32px; padding-right: 32px; }
+    .topbar .wrap { height: 60px; display: flex; gap: 20px; align-items: center; justify-content: space-between; }
     .brand { display: flex; gap: 12px; align-items: center; min-width: 0; }
-    .mark { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center;
+    .mark { width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; flex: none;
             background: linear-gradient(160deg, var(--surface-3), var(--surface)); border: 1px solid var(--line-strong); }
-    .brand h1 { font-size: 17px; font-weight: 650; letter-spacing: -0.01em; margin: 0; line-height: 1.2; }
-    .brand p { margin: 0; font-size: 12.5px; color: var(--fg-3); }
-    .topmeta { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
-    .chip { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 999px;
+    .brand-name { font: 650 16px/1.2 var(--display); letter-spacing: -0.01em; }
+    .brand-sub { font-size: 12.5px; color: var(--fg-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .brand-sep { width: 1px; height: 22px; background: var(--line-strong); margin: 0 4px; }
+    .topmeta { display: flex; gap: 8px; align-items: center; min-width: 0; }
+    .chip { display: inline-flex; align-items: center; gap: 8px; height: 30px; padding: 0 12px; border-radius: 999px;
             background: var(--surface); border: 1px solid var(--line); font-size: 12.5px; color: var(--fg-2);
-            max-width: 46ch; }
-    .chip .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--neutral); flex: none; }
-    .chip[data-state="ok"] .dot { background: var(--sage); }
+            white-space: nowrap; min-width: 0; }
+    .chip .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--fg-3); flex: none; }
+    .chip[data-state="ok"] .dot { background: var(--sage); box-shadow: 0 0 0 3px rgba(77, 152, 119, .18); }
     .chip[data-state="bad"] .dot { background: var(--garnet); }
-    .chip b { font-weight: 600; color: var(--fg); }
-    .chip code { font-family: var(--mono); font-size: 12px; color: var(--fg); overflow: hidden;
-                 text-overflow: ellipsis; white-space: nowrap; }
+    .chip strong { color: var(--fg); font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+    .chip.model { max-width: 340px; }
 
-    .shell { max-width: 2200px; margin: 0 auto; padding: 18px 28px 32px; }
+    /* ---------- intro ---------- */
+    .intro { padding-top: 28px; padding-bottom: 20px; display: flex; gap: 24px; align-items: flex-end;
+             justify-content: space-between; flex-wrap: wrap; }
+    .intro h1 { font-size: 30px; line-height: 1.15; font-weight: 680; letter-spacing: -0.022em; }
+    .intro p { margin: 8px 0 0; color: var(--fg-2); max-width: 70ch; font-size: 15px; }
+    .context { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; color: var(--fg-3); margin-top: 12px; }
+    .context span { display: inline-flex; gap: 6px; align-items: center; min-width: 0; }
+    .context b { color: var(--fg-2); font-weight: 560; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 42ch; }
+    .kbd-hint { font-size: 12.5px; color: var(--fg-3); }
+    kbd { font: 600 11px var(--mono); color: var(--fg-2); padding: 2px 6px; border-radius: 6px;
+          border: 1px solid var(--line-strong); background: var(--surface); }
 
-    /* controls */
-    .controls { display: flex; flex-wrap: wrap; gap: 14px 24px; align-items: flex-end; padding: 14px 18px;
-                background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md);
-                box-shadow: var(--shadow); margin-bottom: 18px; }
-    .group { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; }
-    .group > .gtitle { flex-basis: 100%; font-size: 11px; letter-spacing: .08em; text-transform: uppercase;
-                       color: var(--fg-3); margin-bottom: -4px; }
-    .field { display: grid; gap: 4px; font-size: 12.5px; color: var(--fg-2); min-width: 0; }
-    select, input[type=number] { font: inherit; font-size: 14px; color: var(--fg); background: var(--surface-2);
-          border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; min-height: 40px;
-          transition: border-color .15s var(--ease), background .15s var(--ease); max-width: 100%; }
-    select { max-width: 204px; text-overflow: ellipsis; }
-    #detRun, #xaiRun, #split { max-width: 110px; }
-    select:hover, input:hover { border-color: var(--line-strong); }
-    select:disabled, input:disabled, button:disabled { opacity: .5; cursor: not-allowed; }
-    input[type=number] { width: 5.5em; }
-    .toggle { display: inline-flex; gap: 8px; align-items: center; min-height: 40px; padding: 0 12px;
-              background: var(--surface-2); border: 1px solid var(--line); border-radius: 10px;
-              font-size: 14px; color: var(--fg); cursor: pointer; user-select: none; }
-    .toggle input { accent-color: var(--accent); width: 16px; height: 16px; }
-    .btn { font: inherit; font-weight: 600; min-height: 40px; padding: 0 18px; border-radius: 12px; cursor: pointer;
-           color: var(--accent-fg); background: var(--accent); border: 0;
-           transition: transform .12s var(--ease), filter .15s var(--ease); }
-    .btn:hover { filter: brightness(1.08); }
-    .btn:active { transform: scale(0.97); }
-    .btn[data-on="true"] { background: var(--surface-3); color: var(--fg); border: 1px solid var(--line-strong); }
+    /* ---------- cards & headings ---------- */
+    .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--shadow); }
+    .card-head { display: flex; gap: 12px; align-items: baseline; justify-content: space-between; flex-wrap: wrap; }
+    .card h2 { font-size: 16px; font-weight: 640; letter-spacing: -0.01em; }
+    .card .sub { margin: 3px 0 0; font-size: 13px; color: var(--fg-3); }
+    .card .aside { font-size: 13px; color: var(--fg-3); }
 
-    /* workspace */
-    .workspace { display: grid; grid-template-columns: auto 380px; justify-content: center; gap: 22px; align-items: start; }
-    .viewer { width: min(calc(100vw - 458px), 1742px, calc((100vh - 404px) * 1.7846)); min-width: 560px; }
-    .player { display: flex; gap: 12px 20px; align-items: center; justify-content: space-between; flex-wrap: wrap;
-              margin: 12px 0; }
-    .pgroup { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-    .field.inline { display: flex; align-items: center; gap: 8px; }
-    #stage { position: relative; width: 100%; aspect-ratio: 1856 / 1040; background: #000;
-             border-radius: var(--r-lg); overflow: hidden; border: 1px solid var(--line);
-             box-shadow: var(--shadow); }
+    /* ---------- analysis setup ---------- */
+    .setup { padding: 18px 22px 20px; margin-bottom: 20px; }
+    .setup-grid { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1.75fr) minmax(0, 1fr);
+                  gap: 0; margin-top: 14px; }
+    .grp { padding: 0 22px; border-left: 1px solid var(--line); min-width: 0; }
+    .grp:first-child { padding-left: 0; border-left: 0; }
+    .grp:last-child { padding-right: 0; }
+    .grp h3 { font-size: 13.5px; font-weight: 620; color: var(--fg); display: flex; gap: 8px; align-items: center; }
+    .grp h3 svg { width: 15px; height: 15px; color: var(--fg-3); }
+    .grp .help { margin: 2px 0 10px; font-size: 12.5px; color: var(--fg-3); }
+    .fields { display: grid; gap: 10px; }
+    .f-seq { grid-template-columns: minmax(120px, 0.55fr) minmax(0, 1.45fr); }
+    .f-model { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1fr); }
+    .f-rule { grid-template-columns: 1fr 1fr; }
+    .field { display: grid; gap: 5px; font-size: 12.5px; color: var(--fg-2); min-width: 0; }
+    .field .id { font: 11.5px var(--mono); color: var(--fg-3); overflow: hidden; text-overflow: ellipsis;
+                 white-space: nowrap; min-height: 1.4em; }
+    select, input[type=number] { font: inherit; font-size: 14px; color: var(--fg); background-color: var(--surface-2);
+          border: 1px solid var(--line); border-radius: var(--r-sm); padding: 0 12px; height: 40px; width: 100%;
+          min-width: 0; transition: border-color .15s var(--ease), background-color .15s var(--ease); }
+    select { appearance: none; -webkit-appearance: none; padding-right: 34px; text-overflow: ellipsis;
+             background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23aebab6' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+             background-repeat: no-repeat; background-position: right 12px center; }
+    select option { background: var(--surface-2); color: var(--fg); }
+    select:hover, input[type=number]:hover { border-color: var(--line-strong); }
+    select:disabled, input:disabled, button:disabled { opacity: .45; cursor: not-allowed; }
+    .rule-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px;
+                 font-size: 12px; color: var(--fg-3); min-height: 1.4em; }
+    .linkbtn { font: inherit; font-size: 12.5px; color: var(--blue-2); background: none; border: 0; padding: 2px 0;
+               cursor: pointer; }
+    .linkbtn:hover { text-decoration: underline; }
+
+    .banner { margin: 0 0 18px; padding: 12px 16px; border-radius: var(--r-md); font-size: 14px;
+              background: rgba(184, 59, 74, .14); border: 1px solid rgba(184, 59, 74, .5); color: #ffd3d8;
+              overflow-wrap: anywhere; }
+    .banner[hidden] { display: none; }
+
+    /* ---------- workspace ---------- */
+    .workspace { display: grid; grid-template-columns: minmax(0, 1fr) 392px; gap: 20px; align-items: start; padding-bottom: 28px; }
+    .main-col { display: grid; gap: 16px; min-width: 0; }
+    .side { display: grid; gap: 16px; position: sticky; top: 76px; min-width: 0; }
+
+    /* evidence */
+    .evidence { padding: 16px; }
+    .evidence .card-head { padding: 2px 4px 12px; }
+    .layers { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .toggle { display: inline-flex; gap: 8px; align-items: center; height: 34px; padding: 0 12px;
+              background: var(--surface-2); border: 1px solid var(--line); border-radius: 999px;
+              font-size: 13px; color: var(--fg); cursor: pointer; user-select: none;
+              transition: border-color .15s var(--ease), background .15s var(--ease); }
+    .toggle:hover { border-color: var(--line-strong); }
+    .toggle input { accent-color: var(--teal); width: 15px; height: 15px; margin: 0; }
+    .toggle .sw { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+    .toggle[data-disabled="true"] { opacity: .5; cursor: not-allowed; }
+    .opacity { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--fg-3); }
+    .opacity input { width: 92px; accent-color: var(--fg-2); }
+    #stage { position: relative; width: 100%; aspect-ratio: 1856 / 1040; background: #050709;
+             border-radius: var(--r-md); overflow: hidden; border: 1px solid var(--line); }
     #stage img, #stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
     #frame { color: transparent; }
-    #heat { mix-blend-mode: screen; opacity: 0.6; display: none; }
-    .stage-badge { position: absolute; left: 14px; top: 14px; display: inline-flex; gap: 8px; align-items: center;
-                   padding: 6px 12px; border-radius: 999px; font-size: 12.5px; font-weight: 600;
-                   background: rgba(8, 11, 15, 0.72); border: 1px solid var(--line-strong); backdrop-filter: blur(8px); }
+    #heat { mix-blend-mode: screen; opacity: 0.7; display: none; }
+    .stage-badge { position: absolute; left: 12px; top: 12px; display: inline-flex; gap: 8px; align-items: center;
+                   height: 30px; padding: 0 12px; border-radius: 999px; font-size: 12.5px; font-weight: 600;
+                   background: rgba(8, 11, 15, 0.76); border: 1px solid var(--line-strong);
+                   backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+    .stage-badge[hidden] { display: none; }
+    .stage-badge i { width: 8px; height: 8px; border-radius: 50%; background: var(--fg-3); }
+    .stage-badge[data-state="below"] i { background: var(--sage); }
+    .stage-badge[data-state="above"] i, .stage-badge[data-state="prealarm"] i { background: var(--amber); }
+    .stage-badge[data-state="alarm"] i { background: var(--c-alarm); }
+    .stage-time { position: absolute; right: 12px; top: 12px; height: 30px; padding: 0 12px; border-radius: 999px;
+                  display: inline-flex; align-items: center; font-size: 12.5px; color: var(--fg-2);
+                  background: rgba(8, 11, 15, 0.76); border: 1px solid var(--line); }
+    .stage-time[hidden] { display: none; }
     .stage-empty { position: absolute; inset: 0; display: grid; place-items: center; text-align: center;
-                   color: var(--fg-2); padding: 24px; pointer-events: none; }
+                   color: var(--fg-2); padding: 24px; pointer-events: none; font-size: 14px; }
     .stage-empty[hidden] { display: none; }
-    #timeline { display: block; width: 100%; height: 140px; background: var(--surface);
-                border: 1px solid var(--line); border-radius: var(--r-md); cursor: crosshair; }
+    .stage-caption { display: flex; gap: 8px 20px; flex-wrap: wrap; padding: 12px 4px 0; font-size: 12.5px; color: var(--fg-3); }
+    .stage-caption span { display: inline-flex; gap: 7px; align-items: center; }
+    .sw { display: inline-block; width: 12px; height: 12px; border-radius: 3px; flex: none; }
+    .sw.tile { background: linear-gradient(90deg, rgba(210, 138, 53, .08), rgba(210, 138, 53, .65)); border: 1px solid rgba(210, 138, 53, .5); }
+    .sw.box { background: transparent; border: 2px solid var(--blue-2); }
+    .sw.heat { background: linear-gradient(90deg, #000, #fff); border: 1px solid var(--line-strong); }
 
-    /* side panel */
-    .side { display: grid; gap: 16px; position: sticky; top: 76px; }
-    .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md);
-            padding: 20px; box-shadow: var(--shadow); }
-    .eyebrow { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--fg-3); margin: 0 0 10px; }
-    #panel { border-radius: var(--r-lg); padding: 24px; background: linear-gradient(180deg, var(--surface-2), var(--surface)); }
-    .state { display: inline-flex; align-items: center; gap: 10px; padding: 6px 14px 6px 10px; border-radius: 999px;
-             font-weight: 650; font-size: 14px; background: var(--surface-3); border: 1px solid var(--line-strong);
-             transition: background .25s var(--ease), border-color .25s var(--ease); }
-    .state svg { width: 18px; height: 18px; flex: none; }
-    #panel[data-state="below"] .state { color: #b7e2cf; border-color: rgba(77, 154, 120, .55); background: rgba(77, 154, 120, .14); }
-    #panel[data-state="above"] .state { color: #f1c9a0; border-color: rgba(217, 130, 53, .55); background: rgba(217, 130, 53, .14); }
-    #panel[data-state="alarm"] .state { color: #ffd9b0; border-color: rgba(217, 130, 53, .8); background: rgba(217, 130, 53, .24); }
-    #panel[data-state="loading"] .state { color: #9ee0d0; border-color: rgba(24, 168, 137, .5); background: rgba(24, 168, 137, .12); }
-    #panel[data-state="error"] .state { color: #ffc2c9; border-color: rgba(185, 59, 74, .7); background: rgba(185, 59, 74, .2); }
+    /* player */
+    .player { display: flex; align-items: center; gap: 14px 18px; padding: 12px 14px; flex-wrap: wrap; }
+    .transport { display: flex; align-items: center; gap: 8px; }
+    .iconbtn { width: 40px; height: 40px; display: grid; place-items: center; border-radius: 12px; cursor: pointer;
+               color: var(--fg); background: var(--surface-2); border: 1px solid var(--line);
+               transition: transform .12s var(--ease), border-color .15s var(--ease), background .15s var(--ease); }
+    .iconbtn:hover { border-color: var(--line-strong); background: var(--surface-3); }
+    .iconbtn:active, .btn:active { transform: scale(0.96); }
+    .iconbtn svg, .btn svg { width: 16px; height: 16px; }
+    .btn { font: inherit; font-size: 14px; font-weight: 620; height: 40px; padding: 0 18px 0 14px; border-radius: 12px;
+           cursor: pointer; display: inline-flex; align-items: center; gap: 8px; color: var(--teal-fg);
+           background: var(--teal); border: 0; transition: transform .12s var(--ease), filter .15s var(--ease), background .2s var(--ease); }
+    .btn:hover { filter: brightness(1.07); }
+    .btn[data-on="true"] { background: var(--surface-3); color: var(--fg); box-shadow: inset 0 0 0 1px var(--line-strong); }
+    .pos { display: grid; gap: 1px; min-width: 0; flex: 1 1 200px; }
+    .pos b { font-size: 14px; font-weight: 600; }
+    .pos span { font-size: 12.5px; color: var(--fg-3); }
+    .speed { display: flex; align-items: center; gap: 10px; font-size: 12.5px; color: var(--fg-3); }
+    .speed select { width: 92px; height: 34px; font-size: 13px; }
+    .speed small { font-size: 12px; color: var(--fg-3); white-space: nowrap; }
+
+    /* timeline */
+    .tl { padding: 16px 18px 14px; }
+    .tl-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12.5px; color: var(--fg-3); margin: 10px 0 6px; padding: 0; list-style: none; }
+    .tl-legend li { display: inline-flex; gap: 7px; align-items: center; }
+    .ln { display: inline-block; width: 18px; height: 0; border-top: 2px solid; }
+    .ln.score { border-color: var(--c-score); }
+    .ln.thr { border-top-style: dashed; border-color: var(--c-thr); }
+    .ln.ign { border-top-style: dotted; border-color: var(--c-ign); }
+    .ln.alarm { border-color: var(--c-alarm); }
+    .ln.fa { width: 4px; height: 10px; border: 0; background: var(--c-fa); border-radius: 1px; }
+    .ln.post { width: 14px; height: 10px; border: 1px solid rgba(77, 134, 216, .35); background: rgba(77, 134, 216, .14); border-radius: 2px; }
+    .ln.cur { width: 10px; height: 10px; border: 2px solid var(--c-cur); border-radius: 50%; }
+    #timeline { display: block; width: 100%; height: 188px; cursor: pointer; border-radius: var(--r-sm); }
+    .tl-foot { font-size: 12px; color: var(--fg-3); margin-top: 6px; }
+
+    /* current detection */
+    #panel { padding: 20px 22px 22px; background: linear-gradient(180deg, var(--surface-2), var(--surface)); }
+    .state { display: inline-flex; align-items: center; gap: 9px; height: 34px; padding: 0 14px 0 11px; border-radius: 999px;
+             font-weight: 640; font-size: 14px; background: var(--surface-3); border: 1px solid var(--line-strong);
+             margin-top: 14px; transition: background .25s var(--ease), border-color .25s var(--ease), color .25s var(--ease); }
+    .state svg { width: 17px; height: 17px; flex: none; }
+    #panel[data-state="below"] .state { color: var(--sage-2); border-color: rgba(77, 152, 119, .5); background: rgba(77, 152, 119, .12); }
+    #panel[data-state="above"] .state, #panel[data-state="prealarm"] .state { color: var(--amber-2); border-color: rgba(210, 138, 53, .55); background: rgba(210, 138, 53, .12); }
+    #panel[data-state="alarm"] .state { color: var(--garnet-2); border-color: rgba(214, 89, 106, .6); background: rgba(184, 59, 74, .2); }
+    #panel[data-state="loading"] .state { color: #9fdccd; border-color: rgba(24, 168, 137, .45); background: rgba(24, 168, 137, .1); }
+    #panel[data-state="error"] .state { color: var(--garnet-2); border-color: rgba(184, 59, 74, .6); background: rgba(184, 59, 74, .16); }
     #panel[data-state="wait"] .state, #panel[data-state="none"] .state { color: var(--fg-2); }
-    .score { display: flex; align-items: baseline; gap: 10px; margin: 18px 0 6px; }
-    .score .num { font-size: 64px; line-height: 1; font-weight: 640; letter-spacing: -0.035em; }
-    .score .unit { font-size: 14px; color: var(--fg-3); }
-    .meter { position: relative; height: 10px; border-radius: 999px; background: var(--surface-3); margin: 14px 0 6px; }
-    .meter > i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 999px; background: var(--accent);
+    .score { display: flex; align-items: baseline; gap: 12px; margin: 16px 0 2px; }
+    .score .num { font: 660 60px/1 var(--display); letter-spacing: -0.04em; }
+    .score .unit { font-size: 13.5px; color: var(--fg-3); line-height: 1.3; }
+    .meter { position: relative; height: 8px; border-radius: 999px; background: var(--surface-3); margin: 14px 0 6px; }
+    .meter > i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 999px; background: var(--sage);
                  transition: width .35s var(--ease), background .25s var(--ease); width: 0; }
-    #panel[data-state="above"] .meter > i, #panel[data-state="alarm"] .meter > i { background: var(--ember); }
-    .meter > b { position: absolute; top: -5px; bottom: -5px; width: 2px; background: var(--fg); border-radius: 2px;
+    #panel[data-state="above"] .meter > i, #panel[data-state="prealarm"] .meter > i { background: var(--amber); }
+    #panel[data-state="alarm"] .meter > i { background: var(--c-alarm); }
+    .meter > b { position: absolute; top: -5px; bottom: -5px; width: 2px; margin-left: -1px; background: var(--fg); border-radius: 2px;
                  transition: left .3s var(--ease); }
     .meter-labels { display: flex; justify-content: space-between; font-size: 12px; color: var(--fg-3); }
-    .why { margin: 14px 0 0; color: var(--fg-2); font-size: 14px; }
-    .why strong { color: var(--fg); font-weight: 600; }
-    .banner { margin: 0 0 16px; padding: 12px 16px; border-radius: var(--r-sm); font-size: 14px;
-              background: rgba(185, 59, 74, .16); border: 1px solid rgba(185, 59, 74, .55); color: #ffd3d8;
-              word-break: break-word; }
-    .banner[hidden] { display: none; }
-    dl.facts { display: grid; grid-template-columns: auto 1fr; gap: 8px 16px; margin: 0; font-size: 13.5px; }
-    dl.facts dt { color: var(--fg-3); }
-    dl.facts dd { margin: 0; text-align: right; color: var(--fg); overflow-wrap: anywhere; }
-    dl.facts dd.mono { font-family: var(--mono); font-size: 12.5px; }
-    .legend { display: grid; gap: 10px; font-size: 13.5px; color: var(--fg-2); margin: 0; padding: 0; list-style: none; }
-    .legend li { display: flex; gap: 12px; align-items: flex-start; }
-    .sw { width: 18px; height: 18px; border-radius: 5px; flex: none; margin-top: 2px; border: 1px solid var(--line-strong); }
-    .sw.tile { background: rgba(217, 130, 53, .55); }
-    .sw.box { background: transparent; border: 2px solid #3ec9b0; }
-    .sw.heat { background: linear-gradient(135deg, #1b2a8a, #20c7a8 55%, #f2d44b); }
-    .note { margin-top: 12px; font-size: 12.5px; color: var(--fg-3); }
+    .meter-labels #meterLabel { color: var(--fg-2); }
+    .rule { margin-top: 16px; padding: 12px 14px; border-radius: var(--r-md); background: rgba(255, 255, 255, .025);
+            border: 1px solid var(--line); }
+    .rule-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; font-size: 13px; color: var(--fg-2); }
+    .rule-row b { color: var(--fg); font-weight: 600; }
+    .dots { display: flex; gap: 5px; margin-top: 8px; flex-wrap: wrap; }
+    .dots i { width: 22px; height: 6px; border-radius: 3px; background: var(--surface-3); transition: background .25s var(--ease); }
+    .dots i.on { background: var(--amber); }
+    #panel[data-state="alarm"] .dots i.on { background: var(--c-alarm); }
+    .why { margin: 14px 0 0; color: var(--fg-2); font-size: 14px; line-height: 1.55; }
+    .first-alarm { display: flex; justify-content: space-between; gap: 12px; margin-top: 16px; padding-top: 14px;
+                   border-top: 1px solid var(--line); font-size: 13px; color: var(--fg-3); }
+    .first-alarm b { color: var(--fg); font-weight: 600; text-align: right; }
 
-    footer { max-width: 1760px; margin: 0 auto; padding: 4px 28px 28px; color: var(--fg-3); font-size: 12.5px; }
+    /* details & legend */
+    .details, .howto { padding: 18px 22px 20px; }
+    dl.facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 9px 16px; margin: 14px 0 0; font-size: 13.5px; }
+    dl.facts dt { color: var(--fg-3); white-space: nowrap; }
+    dl.facts dd { margin: 0; text-align: right; color: var(--fg); min-width: 0; overflow-wrap: anywhere; }
+    dl.facts dd small { display: block; font: 11.5px var(--mono); color: var(--fg-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .copy { font: inherit; font-size: 11.5px; color: var(--fg-3); background: none; border: 1px solid var(--line);
+            border-radius: 6px; padding: 0 6px; margin-left: 6px; cursor: pointer; vertical-align: 1px; }
+    .copy:hover { color: var(--fg); border-color: var(--line-strong); }
+    .legend { display: grid; gap: 12px; font-size: 13px; color: var(--fg-2); margin: 14px 0 0; padding: 0; list-style: none; }
+    .legend li { display: grid; grid-template-columns: 14px 1fr; gap: 12px; align-items: start; }
+    .legend .sw { margin-top: 3px; }
+    .legend strong { color: var(--fg); font-weight: 600; }
+    .note { margin: 14px 0 0; font-size: 12.5px; color: var(--fg-3); }
 
-    @media (max-width: 1180px) {
-      .workspace { display: flex; flex-direction: column; gap: 16px; }
-      .viewer { width: 100%; min-width: 0; order: 0; }
-      .side { display: contents; }
-      #panel { order: -1; }
-      .side > .card { order: 1; }
+    footer { padding-top: 4px; padding-bottom: 32px; color: var(--fg-3); font-size: 12.5px; }
+
+    /* ---------- responsive ---------- */
+    @media (min-width: 2200px) { .wrap { max-width: 1960px; } .workspace { grid-template-columns: minmax(0, 1fr) 430px; } }
+    @media (max-width: 1360px) {
+      .setup-grid { grid-template-columns: 1fr 1fr; row-gap: 18px; }
+      .grp:nth-child(3) { grid-column: 1 / -1; border-left: 0; padding-left: 0; padding-top: 16px; border-top: 1px solid var(--line); }
+      .f-rule { grid-template-columns: repeat(2, minmax(0, 180px)); }
+      .workspace { grid-template-columns: minmax(0, 1fr) 360px; }
+      .chip.model { display: none; }
     }
-    @media (max-width: 720px) {
-      .topbar-in, .shell, footer { padding-left: 16px; padding-right: 16px; }
-      .topbar-in { flex-direction: column; align-items: flex-start; gap: 10px; }
-      .topmeta { justify-content: flex-start; }
-      .controls { padding: 14px; gap: 14px; }
-      .group { width: 100%; }
-      .field { flex: 1 1 140px; }
-      select { max-width: 100%; width: 100%; }
+    @media (max-width: 1080px) {
+      .workspace { display: flex; flex-direction: column; }
+      .main-col, .side { display: contents; }
+      .evidence { order: 1; } .player { order: 2; } #panel { order: 3; } .tl { order: 4; } .details { order: 5; } .howto { order: 6; }
+      .workspace > * , .main-col > *, .side > * { width: 100%; }
+    }
+    @media (max-width: 860px) {
+      .wrap { padding-left: 20px; padding-right: 20px; }
+      .setup-grid { grid-template-columns: 1fr; }
+      .grp { border-left: 0; padding: 0; }
+      .grp + .grp { padding-top: 16px; border-top: 1px solid var(--line); }
+      .grp:nth-child(3) { padding-top: 16px; }
+      .f-model { grid-template-columns: 1fr 1fr; }
+      .f-model .field:first-child { grid-column: 1 / -1; }
+      .brand-sub, .brand-sep, .chip.mode { display: none; }
+      .intro h1 { font-size: 26px; }
+    }
+    @media (max-width: 560px) {
+      .wrap { padding-left: 16px; padding-right: 16px; }
+      .f-seq, .f-rule { grid-template-columns: 1fr; }
+      .evidence { padding: 12px; }
+      .evidence .card-head { padding: 2px 2px 10px; }
+      .player { gap: 12px; }
+      .speed { width: 100%; justify-content: space-between; }
       .score .num { font-size: 52px; }
-      #timeline { height: 150px; }
+      #timeline { height: 168px; }
+      .kbd-hint { display: none; }
+      .stage-time { display: none; }
     }
     @media (prefers-reduced-motion: reduce) {
-      *, *::before, *::after { transition-duration: 0.001ms !important; animation-duration: 0.001ms !important; }
+      *, *::before, *::after { transition-duration: 0.001ms !important; animation-duration: 0.001ms !important; scroll-behavior: auto !important; }
     }
   </style>
 </head>
 <body>
-  <a class="skip" href="#stage">Skip to the frame</a>
+  <a class="skip" href="#stage">Skip to the camera frame</a>
+
   <header class="topbar">
-    <div class="topbar-in">
+    <div class="wrap">
       <div class="brand">
         <span class="mark" aria-hidden="true">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#18a889" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3c2.5 3 5 5 5 8.5A5 5 0 0 1 7 12c0-2 1-3 2-4 .3 1.5 1 2.2 2 2.5C10.6 8.5 11 6 12 3z"/><path d="M5 20h14"/></svg>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#18a889" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3c2.5 3 5 5 5 8.5A5 5 0 0 1 7 12c0-2 1-3 2-4 .3 1.5 1 2.2 2 2.5C10.6 8.5 11 6 12 3z"/><path d="M5 20h14"/></svg>
         </span>
-        <div><h1>SmokeSentry</h1><p>Replay of saved model predictions on archived camera sequences</p></div>
+        <span class="brand-name">SmokeSentry</span>
+        <span class="brand-sep" aria-hidden="true"></span>
+        <span class="brand-sub">Wildfire smoke detection on HPWREN cameras</span>
       </div>
       <div class="topmeta">
-        <span class="chip" id="conn" data-state="idle"><span class="dot" aria-hidden="true"></span><span id="connText">Connecting…</span></span>
-        <span class="chip" title="Run being replayed"><b>Run</b> <code id="runName">none</code></span>
-        <span class="chip"><b>Mode</b> Replay, no model runs here</span>
+        <span class="chip" id="conn" data-state="idle" role="status"><span class="dot" aria-hidden="true"></span><span id="connText">Connecting…</span></span>
+        <span class="chip mode" title="This page replays predictions that were saved during evaluation. No model runs in the browser or on this server."><span>Mode</span><strong>Replay of saved predictions</strong></span>
+        <span class="chip model" id="runChip" title="Model being replayed"><span>Model</span><strong id="runName">none</strong></span>
       </div>
     </div>
   </header>
 
-  <div class="shell">
-    <section class="controls" aria-label="Replay controls">
-      <div class="group">
-        <span class="gtitle">Sequence</span>
-        <label class="field">Split
-          <select id="split"><option>test</option><option>val</option><option>check</option><option>train</option></select></label>
-        <label class="field">Fire <select id="fire"></select></label>
+  <main id="main">
+    <section class="wrap intro" aria-labelledby="pageTitle">
+      <div>
+        <h1 id="pageTitle">Smoke detection replay</h1>
+        <p>Step through an archived camera sequence and see how a trained model scored each frame,
+           where in the image it saw smoke, and when its alarm rule fired: the score must stay at or above
+           a threshold for a set number of consecutive frames.</p>
+        <div class="context" aria-label="What is being replayed">
+          <span>Sequence <b id="ctxSeq">–</b></span>
+          <span>Model <b id="ctxModel">–</b></span>
+          <span>Alarm rule <b id="ctxRule">–</b></span>
+        </div>
       </div>
-      <div class="group">
-        <span class="gtitle">Model evidence</span>
-        <label class="field">Run <select id="run"></select></label>
-        <label class="field">Detector <select id="detRun"></select></label>
-        <label class="field">Heatmaps <select id="xaiRun"></select></label>
-      </div>
-      <div class="group">
-        <span class="gtitle">Alarm rule</span>
-        <label class="field">Threshold θ <input id="theta" type="number" min="0" max="1" step="0.05"></label>
-        <label class="field">Frames k <input id="k" type="number" min="1" max="10" step="1"></label>
-      </div>
+      <p class="kbd-hint"><kbd>Space</kbd> play or stop &nbsp; <kbd>←</kbd> <kbd>→</kbd> previous or next frame</p>
     </section>
 
-    <div id="banner" class="banner" role="alert" hidden></div>
-    <div id="status" class="sr-only" role="status" aria-live="polite">Loading…</div>
+    <div class="wrap">
+      <section class="card setup" aria-labelledby="setupTitle">
+        <div class="card-head">
+          <div>
+            <h2 id="setupTitle">Analysis setup</h2>
+            <p class="sub">Choose a camera sequence, the model whose saved scores you want to see, and the alarm rule.</p>
+          </div>
+        </div>
+        <div class="setup-grid">
+          <div class="grp" role="group" aria-labelledby="gSeq">
+            <h3 id="gSeq"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="13" height="12" rx="2"/><path d="M16 10l5-3v10l-5-3"/></svg>Sequence</h3>
+            <p class="help">An archived camera sequence around one fire's ignition.</p>
+            <div class="fields f-seq">
+              <label class="field">Data split
+                <select id="split" title="Test is held out; it was never used for tuning.">
+                  <option value="test">Test (held out)</option><option value="val">Validation</option>
+                  <option value="check">Check</option><option value="train">Train</option>
+                </select><span class="id" aria-hidden="true">&nbsp;</span></label>
+              <label class="field">Camera sequence <select id="fire"></select>
+                <span class="id" id="fireId" aria-hidden="true">&nbsp;</span></label>
+            </div>
+          </div>
+          <div class="grp" role="group" aria-labelledby="gModel">
+            <h3 id="gModel"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M9 9h6v6H9z"/></svg>Model</h3>
+            <p class="help">Whose saved scores to replay, plus optional evidence layers.</p>
+            <div class="fields f-model">
+              <label class="field">Scoring model <select id="run" title="The model whose saved smoke scores drive the result and the alarm rule."></select>
+                <span class="id" id="runId" aria-hidden="true">&nbsp;</span></label>
+              <label class="field">Detector boxes <select id="detRun" title="Optional: boxes from a saved object-detector run."></select>
+                <span class="id" id="detId" aria-hidden="true">&nbsp;</span></label>
+              <label class="field">Heatmap source <select id="xaiRun" title="Optional: saved Grad-CAM heatmaps showing where an encoder looked."></select>
+                <span class="id" id="xaiId" aria-hidden="true">&nbsp;</span></label>
+            </div>
+          </div>
+          <div class="grp" role="group" aria-labelledby="gRule">
+            <h3 id="gRule"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 17V11a6 6 0 0 1 12 0v6l1.5 2h-15z"/><path d="M10 21a2 2 0 0 0 4 0"/></svg>Alarm rule</h3>
+            <p class="help">Alarm when the score is at or above θ for k frames in a row.</p>
+            <div class="fields f-rule">
+              <label class="field">Score threshold θ <input id="theta" type="number" min="0" max="1" step="0.05" inputmode="decimal" aria-describedby="ruleNote"></label>
+              <label class="field">Consecutive frames k <input id="k" type="number" min="1" max="10" step="1" inputmode="numeric" aria-describedby="ruleNote"></label>
+            </div>
+            <div class="rule-foot"><span id="ruleNote">Starts at this model's validation values.</span>
+              <button class="linkbtn" id="resetRule" type="button">Reset</button></div>
+          </div>
+        </div>
+      </section>
 
-    <div class="workspace">
-      <div class="viewer">
-        <div id="stage">
-          <img id="frame" alt="Processed camera frame from the selected sequence">
-          <img id="heat" alt="">
-          <canvas id="overlay" width="1856" height="1040" aria-hidden="true"></canvas>
-          <span class="stage-badge" id="stageBadge" hidden></span>
-          <div class="stage-empty" id="stageEmpty"><p>Loading the first frame…</p></div>
+      <div id="banner" class="banner" role="alert" hidden></div>
+      <div id="status" class="sr-only">Loading…</div>
+      <div id="announce" class="sr-only" role="status" aria-live="polite"></div>
+
+      <div class="workspace">
+        <div class="main-col">
+          <section class="card evidence" aria-labelledby="evTitle">
+            <div class="card-head">
+              <div>
+                <h2 id="evTitle">Model evidence</h2>
+                <p class="sub" id="evSub">The camera frame with the model's per-tile scores drawn on top.</p>
+              </div>
+              <div class="layers" role="group" aria-label="Evidence layers">
+                <label class="toggle"><input id="showGrid" type="checkbox" checked><span class="sw tile" aria-hidden="true"></span>Tile scores</label>
+                <label class="toggle" id="heatToggle"><input id="showHeat" type="checkbox"><span class="sw heat" aria-hidden="true"></span>Heatmap</label>
+                <label class="opacity" id="heatOpacityWrap" hidden>Opacity <input id="heatOpacity" type="range" min="10" max="100" value="70" aria-label="Heatmap opacity"></label>
+              </div>
+            </div>
+            <div id="stage">
+              <img id="frame" alt="Camera frame from the selected sequence">
+              <img id="heat" alt="">
+              <canvas id="overlay" width="1856" height="1040" aria-hidden="true"></canvas>
+              <span class="stage-badge" id="stageBadge" data-state="none" hidden><i aria-hidden="true"></i><span id="stageBadgeText"></span></span>
+              <span class="stage-time" id="stageTime" hidden></span>
+              <div class="stage-empty" id="stageEmpty"><p>Loading the first frame…</p></div>
+            </div>
+            <div class="stage-caption" id="stageCaption">
+              <span><span class="sw tile" aria-hidden="true"></span>Tile scores: shading grows with the model's smoke score for that part of the frame</span>
+              <span id="capBox" hidden><span class="sw box" aria-hidden="true"></span>Detector boxes with confidence</span>
+              <span id="capHeat" hidden><span class="sw heat" aria-hidden="true"></span>Heatmap: brighter means more influence on the encoder's score</span>
+            </div>
+          </section>
+
+          <section class="card player" aria-label="Replay controls">
+            <div class="transport">
+              <button class="iconbtn" id="prev" type="button" aria-label="Previous frame" title="Previous frame (←)">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>
+              <button id="play" class="btn" type="button" aria-label="Play the sequence from the first frame" data-on="false">
+                <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l13-7.5z"/></svg><span>Play from start</span></button>
+              <button class="iconbtn" id="next" type="button" aria-label="Next frame" title="Next frame (→)">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
+            </div>
+            <div class="pos" aria-live="off"><b id="pFrame">Frame –</b><span id="pTime">–</span></div>
+            <label class="speed">Playback speed
+              <select id="speed" aria-describedby="speedHint">
+                <option value="20">20×</option><option value="50">50×</option><option value="100" selected>100×</option>
+                <option value="200">200×</option><option value="500">500×</option>
+              </select>
+              <small id="speedHint">applies on next play</small></label>
+          </section>
+
+          <section class="card tl" aria-labelledby="tlTitle">
+            <div class="card-head">
+              <div>
+                <h2 id="tlTitle">Detection timeline</h2>
+                <p class="sub">The model's smoke score for every frame. Click a point or use the arrow keys to jump to that frame.</p>
+              </div>
+            </div>
+            <ul class="tl-legend" aria-label="Timeline legend">
+              <li><span class="ln score" aria-hidden="true"></span>Smoke score</li>
+              <li><span class="ln thr" aria-hidden="true"></span>Threshold θ</li>
+              <li><span class="ln ign" aria-hidden="true"></span>Ignition</li>
+              <li><span class="ln post" aria-hidden="true"></span>Smoke visible (ground truth)</li>
+              <li><span class="ln alarm" aria-hidden="true"></span>First alarm</li>
+              <li><span class="ln fa" aria-hidden="true"></span>Rule met before ignition</li>
+              <li><span class="ln cur" aria-hidden="true"></span>Current frame</li>
+            </ul>
+            <canvas id="timeline" width="1400" height="188" tabindex="0" role="img"
+                    aria-label="Smoke score over time. Use the left and right arrow keys to move between frames."></canvas>
+            <p class="tl-foot" id="tlFoot"></p>
+          </section>
         </div>
-        <div class="player" role="group" aria-label="Playback and view">
-          <div class="pgroup">
-            <button id="play" class="btn" type="button" aria-label="Replay the sequence">▶ Replay</button>
-            <label class="field inline">Speed <input id="speed" type="number" value="100" min="1" aria-label="Replay speed multiplier"></label>
-          </div>
-          <div class="pgroup">
-            <label class="toggle"><input id="showGrid" type="checkbox" checked> Tile scores</label>
-            <label class="toggle"><input id="showHeat" type="checkbox"> Heatmap</label>
-          </div>
-        </div>
-        <canvas id="timeline" width="1400" height="140" tabindex="0" role="img"
-                aria-label="Smoke score over time. Use the left and right arrow keys to move between frames."></canvas>
+
+        <aside class="side" aria-label="Detection summary">
+          <section class="card" id="panel" data-state="loading" aria-labelledby="panelTitle">
+            <div class="card-head">
+              <h2 id="panelTitle">Current detection</h2>
+              <span class="aside" id="panelFrame"></span>
+            </div>
+            <span class="state"><svg id="stateIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/></svg><span id="stateText">Loading saved predictions</span></span>
+            <div class="score"><span class="num" id="scoreNum">–</span><span class="unit">smoke score<br>for this frame, 0 to 1</span></div>
+            <div class="meter" aria-hidden="true"><i id="meterFill"></i><b id="meterThr" style="left:50%"></b></div>
+            <div class="meter-labels" aria-hidden="true"><span>0</span><span id="meterLabel">threshold</span><span>1</span></div>
+            <div class="rule" id="ruleBox">
+              <div class="rule-row"><span>Frames in a row at or above θ</span><b id="streakText">–</b></div>
+              <div class="dots" id="streakDots" aria-hidden="true"></div>
+            </div>
+            <p class="why" id="why">Reading the saved predictions for this sequence.</p>
+            <div class="first-alarm"><span>First alarm in this sequence</span><b id="fAlarm">–</b></div>
+          </section>
+
+          <section class="card details" aria-labelledby="factsTitle">
+            <h2 id="factsTitle">Frame details</h2>
+            <dl class="facts">
+              <dt>Sequence</dt><dd id="fFire">–</dd>
+              <dt>Camera</dt><dd id="fCam">–</dd>
+              <dt>Frame</dt><dd id="fIndex">–</dd>
+              <dt>Time from ignition</dt><dd id="fOffset">–</dd>
+              <dt>Ground truth</dt><dd id="fLabel">–</dd>
+              <dt>Model</dt><dd id="fModel">–</dd>
+              <dt>Alarm rule</dt><dd id="fRule">–</dd>
+              <dt>Input</dt><dd id="fInput">–</dd>
+              <dt>Tiles</dt><dd id="fTiles">–</dd>
+            </dl>
+          </section>
+
+          <section class="card howto" aria-labelledby="legendTitle">
+            <h2 id="legendTitle">How to read the evidence</h2>
+            <ul class="legend">
+              <li><span class="sw tile" aria-hidden="true"></span><span><strong>Tile scores.</strong> The frame is cut into overlapping tiles; each number is the model's smoke score for that tile.</span></li>
+              <li><span class="sw box" aria-hidden="true"></span><span><strong>Detector boxes.</strong> Saved boxes from an object detector, labelled with its confidence.</span></li>
+              <li><span class="sw heat" aria-hidden="true"></span><span><strong>Heatmap.</strong> Grad-CAM from the chosen encoder: brighter areas influenced its score more. It shows attention, not proof of smoke.</span></li>
+            </ul>
+            <p class="note">All numbers are saved model outputs, not confirmed fires. Ground truth marks frames after the archive's recorded ignition time.</p>
+          </section>
+        </aside>
       </div>
-
-      <aside class="side" aria-label="Detection summary">
-        <section class="card" id="panel" data-state="loading" aria-labelledby="panelTitle">
-          <p class="eyebrow" id="panelTitle">Current frame</p>
-          <span class="state"><svg id="stateIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/></svg><span id="stateText">Loading saved predictions</span></span>
-          <div class="score"><span class="num" id="scoreNum">–</span><span class="unit">frame smoke score</span></div>
-          <div class="meter" aria-hidden="true"><i id="meterFill"></i><b id="meterThr" style="left:50%"></b></div>
-          <div class="meter-labels" aria-hidden="true"><span>0</span><span id="meterLabel">threshold</span><span>1</span></div>
-          <p class="why" id="why">Reading the saved predictions for this sequence.</p>
-        </section>
-
-        <section class="card" aria-labelledby="factsTitle">
-          <p class="eyebrow" id="factsTitle">This frame</p>
-          <dl class="facts">
-            <dt>Fire</dt><dd class="mono" id="fFire">–</dd>
-            <dt>Time from ignition</dt><dd id="fOffset">–</dd>
-            <dt>Frame</dt><dd id="fIndex">–</dd>
-            <dt>Ground truth</dt><dd id="fLabel">–</dd>
-            <dt>First alarm</dt><dd id="fAlarm">–</dd>
-            <dt>Alarm rule</dt><dd id="fRule">–</dd>
-            <dt>Input size</dt><dd id="fInput">–</dd>
-            <dt>Tiles</dt><dd id="fTiles">–</dd>
-          </dl>
-        </section>
-
-        <section class="card" aria-labelledby="legendTitle">
-          <p class="eyebrow" id="legendTitle">How to read the image</p>
-          <ul class="legend">
-            <li><span class="sw tile" aria-hidden="true"></span><span><strong>Tile scores.</strong> Each tile shows the smoke score the model gave that part of the frame.</span></li>
-            <li><span class="sw box" aria-hidden="true"></span><span><strong>Detector boxes.</strong> Boxes from the YOLO11s detector, with confidence.</span></li>
-            <li><span class="sw heat" aria-hidden="true"></span><span><strong>Heatmap.</strong> Grad-CAM: where the encoder looked. It is not proof of cause.</span></li>
-          </ul>
-          <p class="note">Scores are model outputs, not confirmed fires. Ground truth is the first visible smoke frame in the archive.</p>
-        </section>
-      </aside>
     </div>
-  </div>
-  <footer>Images: HPWREN, http://hpwren.ucsd.edu/ · FIgLib. Replay of saved predictions; no model runs here.</footer>
-  <script src="app.js?v=20261124"></script>
+  </main>
+  <footer class="wrap">Images: HPWREN (hpwren.ucsd.edu), FIgLib dataset. Replay of saved predictions; no model runs on this page.</footer>
+  <script src="app.js?v=20261124b"></script>
 </body>
 </html>
