@@ -252,7 +252,8 @@ alarm defaults from that run's `metrics_val.json`. Test-split demo fires, picked
 looking at any model output: `20190930_FIRE_om-s-mobo-c` (developing plume),
 `20180827_Holyflareup_sp-e-mobo-c` (low cloud before ignition) and
 `20190716_Riverfire_rm-w-mobo-c` (missing frames, 120 s gaps). Replay reads saved files and does
-not need a GPU.
+not need a GPU. Detector boxes and Grad-CAM heatmaps are turned on in the page's **Evidence**
+group when their run folders are present.
 </details>
 
 ## Repository structure
