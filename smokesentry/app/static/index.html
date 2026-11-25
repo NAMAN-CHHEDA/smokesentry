@@ -69,7 +69,7 @@
           border: 1px solid var(--line-strong); background: var(--surface); }
 
     /* ---------- setup bar ---------- */
-    .setup { display: grid; grid-template-columns: minmax(0, 1fr) var(--side-w); gap: 0 14px;
+    .setup { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) var(--side-w); gap: 0 14px;
              background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg);
              padding: 10px 6px; margin-bottom: 8px; }
     .grp { padding: 0 14px; border-left: 1px solid var(--line); min-width: 0; }
@@ -80,7 +80,7 @@
                        border: 1px solid var(--line-strong); font: 600 9.5px var(--font); color: var(--fg-3); cursor: help; }
     .fields { display: grid; gap: 8px; align-items: end; }
     .f-seq { grid-template-columns: minmax(110px, 0.5fr) minmax(0, 1.5fr); }
-    .f-model { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1fr); }
+    .f-model { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
     .f-rule { grid-template-columns: 92px 92px auto; }
     .field { display: grid; gap: 3px; font-size: 11.5px; color: var(--fg-3); min-width: 0; }
     select, input[type=number] { font: inherit; font-size: 13.5px; color: var(--fg); background-color: var(--surface-2);
@@ -308,7 +308,7 @@
   <header class="topbar">
     <div class="wrap">
       <div class="brand">
-        <span class="mark" aria-hidden="true"><img src="logo.png" alt="" width="28" height="28"></span>
+        <span class="mark" aria-hidden="true"><img src="logo.png" alt="" height="28"></span>
         <span class="brand-name">SmokeSentry</span>
       </div>
       <div class="topmeta">
@@ -340,12 +340,12 @@
           <label class="field">Camera sequence <select id="fire"></select></label>
         </div>
       </div>
-      <div class="grp" role="group" aria-labelledby="gModel" hidden>
-        <h2 class="grp-title" id="gModel">Model <span class="info" title="Scoring model: whose saved smoke scores drive the result and the alarm. Detector boxes and heatmaps are optional evidence layers from other saved runs." aria-hidden="true">i</span></h2>
+      <div class="grp" role="group" aria-labelledby="gModel">
+        <h2 class="grp-title" id="gModel">Evidence <span class="info" title="Optional evidence layers from other saved runs: YOLO11s detector boxes and Grad-CAM heatmaps. They never change the smoke score or the alarm." aria-hidden="true">i</span></h2>
         <div class="fields f-model">
           <label class="field" hidden>Scoring model <select id="run"></select></label>
-          <label class="field" hidden>Detector boxes <select id="detRun"></select></label>
-          <label class="field" hidden>Heatmap source <select id="xaiRun"></select></label>
+          <label class="field">Detector boxes <select id="detRun"></select></label>
+          <label class="field">Heatmap source <select id="xaiRun"></select></label>
         </div>
       </div>
       <div class="grp" role="group" aria-labelledby="gRule">
@@ -391,12 +391,12 @@
           <span class="spacer"></span>
           <div class="layers" role="group" aria-label="Evidence layers">
             <label class="toggle" title="Shade each tile by the model's smoke score for that tile"><input id="showGrid" type="checkbox" checked><span class="sw tile" aria-hidden="true"></span>Tile scores</label>
-            <label class="toggle" id="heatToggle" hidden><input id="showHeat" type="checkbox"><span class="sw heat" aria-hidden="true"></span>Heatmap</label>
+            <label class="toggle" id="heatToggle"><input id="showHeat" type="checkbox"><span class="sw heat" aria-hidden="true"></span>Heatmap</label>
             <label class="opacity" id="heatOpacityWrap" hidden>Opacity <input id="heatOpacity" type="range" min="10" max="100" value="70" aria-label="Heatmap opacity"></label>
           </div>
           <button type="button" class="toggle" id="soundToggle" aria-pressed="true"
-                  title="Play a short alarm sound for 6 seconds when the alarm is raised">Alarm sound: on</button>
-          <button type="button" class="toggle" id="soundTest" title="Play the alarm sound now">Test sound</button>
+                  aria-label="Alarm sound: on" title="Alarm sound on/off: a 6-second tone when the alarm is raised">Sound on</button>
+          <button type="button" class="toggle" id="soundTest" aria-label="Test alarm sound" title="Play the alarm sound now">Test</button>
           <label class="speed">Speed
             <select id="speed" aria-describedby="speedHint" title="Replay speed relative to real time">
               <option value="20">20×</option><option value="50">50×</option><option value="100" selected>100×</option>
@@ -471,6 +471,6 @@
     </div>
   </main>
   <footer class="wrap">Images: HPWREN (hpwren.ucsd.edu), FIgLib dataset. Replay of saved predictions; no model runs on this page.</footer>
-  <script src="app.js?v=20261124c"></script>
+  <script src="app.js?v=20261125a"></script>
 </body>
 </html>

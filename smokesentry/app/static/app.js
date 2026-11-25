@@ -676,7 +676,7 @@ function playAlarmSound() {
     gain.connect(alarmCtx.destination);
     const t0 = alarmCtx.currentTime;
     for (let s = 0; s < ALARM_SECONDS; s += 0.5) {
-      osc.frequency.setValueAtTime(Math.round(s) % 2 === 0 ? 880 : 660, t0 + s);
+      osc.frequency.setValueAtTime(Math.floor(s) % 2 === 0 ? 880 : 660, t0 + s);
     }
     osc.start(t0);
     osc.stop(t0 + ALARM_SECONDS);
@@ -698,7 +698,8 @@ function maybeSoundAlarm(kind, fire, run) {
 $("soundToggle").addEventListener("click", () => {
   alarmSoundOn = !alarmSoundOn;
   if (alarmSoundOn) unlockAlarmSound(); else stopAlarmSound();
-  $("soundToggle").textContent = `Alarm sound: ${alarmSoundOn ? "on" : "off"}`;
+  $("soundToggle").textContent = `Sound ${alarmSoundOn ? "on" : "off"}`;
+  $("soundToggle").setAttribute("aria-label", `Alarm sound: ${alarmSoundOn ? "on" : "off"}`);
   $("soundToggle").setAttribute("aria-pressed", String(alarmSoundOn));
 });
 
