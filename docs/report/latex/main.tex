@@ -8,6 +8,7 @@
 \usepackage{amsmath}
 \usepackage{graphicx}
 \usepackage{booktabs}
+\usepackage{adjustbox}
 \usepackage{array}
 \usepackage{url}
 \usepackage[hidelinks]{hyperref}
@@ -85,6 +86,7 @@ FIgLib sequences cover about 40 minutes before and after each ignition, with a f
 \caption{Data splits (FIgLib). Missing: fires with at least one missing frame.}
 \label{tab:data}
 \centering\small
+\begin{adjustbox}{max width=\linewidth}
 \begin{tabular}{lrrrr}
 \toprule
 Split & Fires & Frames & Positive share & Missing \\
@@ -99,6 +101,7 @@ Omitted & 26 & 2,017 & 0.516 & 8 \\
 Total & 524 & 41,447 & 0.507 & 98 \\
 \bottomrule
 \end{tabular}
+\end{adjustbox}
 \end{table}
 
 Every split is about 50\% positive, so a model that always answers ``smoke'' reaches F1 $=0.670$ on validation. F1 alone therefore cannot separate a useful model from a collapsed one, and every metrics file also carries ROC-AUC, average precision (AP) and the always-positive F1.
@@ -157,6 +160,7 @@ Table~\ref{tab:main} gives the main results over healthy seeds, and Fig.~\ref{fi
 \caption{Main results (healthy seeds, mean $\pm$ std), test at the operating points fixed on validation. ``Single'' is the single-frame DINOv2 encoder, whose alarm point has no false-alarm cap. Runs: seeds (healthy). P, R: precision and recall at the validation-tuned frame threshold; Det.5: share of fires detected within 5 minutes; FA/h: false-alarm events per camera-hour.}
 \label{tab:main}
 \centering\small
+\begin{adjustbox}{max width=\linewidth}
 \begin{tabular}{lcccccccccc}
 \toprule
 Model & Runs & Val AP & Test AP & Test AUC & P & R & F1 & pTTD (min) & Det.5 & FA/h \\
@@ -175,6 +179,7 @@ CfC $T=2$ & 3 (2) & 0.881$\pm$0.000 & 0.768$\pm$0.011 & 0.716$\pm$0.007 & -- & -
 CfC $T=8$ & 3 (1) & 0.889 & 0.758 & 0.739 & -- & -- & 0.674 & 5.95 & 0.65 & 1.61 \\
 \bottomrule
 \end{tabular}
+\end{adjustbox}
 \end{table*}
 
 \begin{figure*}[t]
@@ -213,6 +218,7 @@ Table~\ref{tab:alarm} and Fig.~\ref{fig:tradeoff} show the validation-chosen ala
 \caption{Validation-chosen alarm points under the baseline false-alarm cap (healthy runs; mean). Share: fraction of pre-ignition frames under alarm.}
 \label{tab:alarm}
 \centering\small
+\begin{adjustbox}{max width=\linewidth}
 \begin{tabular}{lccccc}
 \toprule
  & \multicolumn{2}{c}{Val} & \multicolumn{3}{c}{Test} \\
@@ -226,6 +232,7 @@ $T=1$ head & 5.59 & 3.28 & 6.44 & 3.64 & 0.29 \\
 Detector & 9.18 & 2.46 & 12.30 & 2.12 & 0.25 \\
 \bottomrule
 \end{tabular}
+\end{adjustbox}
 \end{table}
 
 \begin{figure}[t]
@@ -245,6 +252,7 @@ The YOLO11s detector reaches mAP@50 of 0.851 for the smoke class and 0.791 over 
 \caption{Pointing game on 309 boxed check frames (9 fires).}
 \label{tab:xai}
 \centering\small
+\begin{adjustbox}{max width=\linewidth}
 \begin{tabular}{lccc}
 \toprule
 Method & Hits & Hit rate & $\times$ random \\
@@ -254,6 +262,7 @@ Grad-CAM++ & 72 & 0.233 & 28.7 \\
 Random point (box-area share) & -- & 0.0081 & 1.0 \\
 \bottomrule
 \end{tabular}
+\end{adjustbox}
 \end{table}
 
 \begin{figure}[t]
@@ -284,6 +293,7 @@ Table~\ref{tab:lat} gives forward-pass times for one frame (45 tiles; 50 warm-up
 \label{tab:lat}
 \centering\small
 \setlength{\tabcolsep}{4pt}
+\begin{adjustbox}{max width=\linewidth}
 \begin{tabular}{lccc}
 \toprule
 Model & GPU & CPU & Laptop CPU \\
@@ -293,6 +303,7 @@ DINOv2 encoder & 50.63$\pm$2.04 & 872.21$\pm$47.02 & 1239$\pm$169 \\
 DINOv2 + GRU $T=8$ + aggr. & 51.42$\pm$1.55 & 880.85$\pm$48.48 & 1268$\pm$246 \\
 \bottomrule
 \end{tabular}
+\end{adjustbox}
 \end{table}
 
 \subsection{Replay application}
@@ -313,7 +324,7 @@ We think the study is at the level of a workshop paper on machine learning for c
 Three seeds and 57 test fires make most differences uncertain; our bootstrap covers fire sampling only. Every model loses accuracy from validation to test (GRU $T=8$ AP 0.897 to 0.795). The encoder comparison is one seed, the cloud tags are model-assisted with a 20-fire check, the detector is not adapted to HPWREN, and the two machines on which we measured speed disagree on which encoder is faster on CPU. The temporal head's own tile output is not meaningful, because its tile loss sees only pre-ignition negatives, so the demo shows tile scores from the encoder.
 
 %==============================================================================
-\section{Lessons Learned and Technical Difficulties}
+\section{Lessons Learned and Technical \mbox{Difficulties}}
 \subsection{Technical difficulties}
 \emph{No pixel labels.} FIgLib's masks are not public and boxes exist for nine fires, so the encoder learns from frame labels; we resolved this with multiple-instance learning and with ranking metrics that expose failure. \emph{Collapse.} Our first models predicted smoke on almost every frame, and on a 50\%-positive split this looks like a respectable F1; adding ROC-AUC, AP and the always-positive baseline to every metrics file, and a linear probe on cached features, showed that the MobileNetV3 features were the problem. Collapse also affected CfC and several ablations by seed. \emph{Gameable alarm metrics.} The always-alarm effect described above was found only when we looked at the collapsed runs; we added the lead-in alarm share and a collapse flag. \emph{Irregular time.} A shape bug in the CfC library for irregular gaps was caught by our tests and fixed. \emph{Data access.} HPWREN index pages broke our first crawler, the box files for most fires are not public, and the official D-Fire link required a login, so we used a public mirror. \emph{One machine.} All data and checkpoints lived on one workstation; a restart killed the DINOv2 run after 7 of 20 epochs, so we kept its best checkpoint and later moved everything to a shared drive. \emph{Stale tables and mixed runs.} A results table mixed two MobileNet versions; we rebuilt tables from the metrics files and never quote the old one. \emph{Loading the real DINOv2 checkpoint} failed with the shared loader and had to be fixed, and validated on the real checkpoint.
 
@@ -344,17 +355,24 @@ We thank the HPWREN project for the FIgLib data. Generative AI use is disclosed 
 The criteria are listed in the order of the course rubric. ``Evidence'' names files or sections the teaching team can open; we state limitations where they apply.
 \textbf{Access for the teaching team:} the source repository is \url{https://github.com/NAMAN-CHHEDA/smokesentry} and the shared data and runs folder is \url{https://drive.google.com/drive/folders/1vn7XEc-CghEaomRcss9RIXQyFxxSISfK}. The repository is public, and the folder can be opened with any SJSU account.
 
-\begin{description}
-\item[1. Report (format, completeness, language, plagiarism).] The report is in the IEEE Computer Society journal format, with abstract, keywords, related work, method, setup, results, discussion, conclusion, CRediT statement, references and these appendices. It contains no code and no screenshots; the two qualitative images in Fig.~\ref{fig:cam} are model-output overlays that cannot be shown otherwise. The main text, without appendices and references, is longer than six pages (about 6,900 words with six tables and five figures). The prose is written by the authors with AI assistance (Appendix~B); no passage is copied from a source, and references follow the template's style. Limitation: we have not run a similarity check.
-\item[2. Sustainability.] Section VI-B maps the work to SDG 13, 15, 11 and 3 and states that it is a prototype with no deployment claim; Section VI-B also gives the compute footprint (8.7 and 23.7 GPU-hours for the two encoder trainings, about one hour for 42 temporal runs). Evidence: training logs in the shared runs folder (\texttt{train\_log.csv} of each encoder run).
-\item[3. Lessons learned.] Section VII lists technical difficulties and eight lessons and best practices, each tied to something that happened (collapse, stale tables, restart, loader bug).
-\item[4. Prospects of winning a competition or publishing.] Section VI-C gives an honest assessment: workshop level at best, with the missing steps listed. We do not claim a competition entry.
-\item[5. Innovation.] Section VI-A states what is new (controlled CfC/LSTM/GRU comparison with real time gaps, cached-feature design, collapse-aware protocol, cloud-stratified analysis with a second tagger) and compares with SmokeyNet, Nemo and PYRONEAR, which are available online; Section II-E positions the work. Limitation: the main result for CfC is negative, and our F1 is not comparable with published numbers.
-\item[6. Evaluation of performance.] We report ROC-AUC, AP, precision, recall, F1 and accuracy-style measures (Tables~\ref{tab:main} and \ref{tab:alarm}), time to detection and penalized TTD, detection rates within 2 and 5 minutes, false-alarm events and per camera-hour, the share of lead-in frames under alarm, cloud-stratified false-positive rates, detector mAP@50 and mAP@50-95, a pointing game for explanations, bootstrap intervals over fires, seed-level results, and latency on two machines. Evidence: the metrics files of all 120 evaluated runs and the derived tables in the shared \texttt{runs/} folder (\texttt{n3}, \texttt{n4}, \texttt{cloud}). Reproduction check: the validation and test metrics of the DINOv2 encoder run were recomputed on a second machine from the saved predictions with the repository's evaluation code, with the test split scored at the validation-fixed threshold and alarm point, and matched the stored values to the last digit (validation AP 0.8763608875545676, test AP 0.7623474470110374, cloud false-positive rate 0.3005524861878453 and 0.43729903536977494). Separately, all 120 stored metrics files were recomputed from their predictions with the same code and showed no difference. The repository's end-to-end test on synthetic data (313 unit tests and a ten-step pipeline run) also passed on that machine. Limitation: three seeds, 57 test fires.
-\item[7. Technical difficulty.] Section VII-A describes weak supervision, collapse detection, gameable alarm metrics, irregular time gaps, data access, single-machine risk and stale results. The code base has 313 automated tests, shared interface validators and a documented review process (36 merged pull requests). Evidence: the repository.
-\item[8. Used LaTeX.] The \texttt{.tex} and \texttt{.bib} sources use the IEEEtran class (Computer Society journal option) and are submitted with the PDF.
-\item[9. Literature survey.] Section II has five subsections (systems and benchmarks, temporal and continuous-time models, encoders, explainability, positioning) covering the 17 papers of our earlier review and the later additions. All references are cited in the template's numeric style. Limitation: we may have missed relevant work, and the numbers quoted in the review paragraphs were taken from the papers' abstracts and not re-derived.
-\end{description}
+\noindent\textbf{1. Report (format, completeness, language, plagiarism).} The report is in the IEEE Computer Society journal format, with abstract, keywords, related work, method, setup, results, discussion, conclusion, CRediT statement, references and these appendices. It contains no code and no screenshots; the two qualitative images in Fig.~\ref{fig:cam} are model-output overlays that cannot be shown otherwise. The main text, without appendices and references, is longer than six pages (about 6,900 words with six tables and five figures). The prose is written by the authors with AI assistance (Appendix~B); no passage is copied from a source, and references follow the template's style. Limitation: we have not run a similarity check.
+
+\noindent\textbf{2. Sustainability.} Section VI-B maps the work to SDG 13, 15, 11 and 3 and states that it is a prototype with no deployment claim; Section VI-B also gives the compute footprint (8.7 and 23.7 GPU-hours for the two encoder trainings, about one hour for 42 temporal runs). Evidence: training logs in the shared runs folder (\texttt{train\_log.csv} of each encoder run).
+
+\noindent\textbf{3. Lessons learned.} Section VII lists technical difficulties and eight lessons and best practices, each tied to something that happened (collapse, stale tables, restart, loader bug).
+
+\noindent\textbf{4. Prospects of winning a competition or publishing.} Section VI-C gives an honest assessment: workshop level at best, with the missing steps listed. We do not claim a competition entry.
+
+\noindent\textbf{5. Innovation.} Section VI-A states what is new (controlled CfC/LSTM/GRU comparison with real time gaps, cached-feature design, collapse-aware protocol, cloud-stratified analysis with a second tagger) and compares with SmokeyNet, Nemo and PYRONEAR, which are available online; Section II-E positions the work. Limitation: the main result for CfC is negative, and our F1 is not comparable with published numbers.
+
+\noindent\textbf{6. Evaluation of performance.} We report ROC-AUC, AP, precision, recall, F1 and accuracy-style measures (Tables~\ref{tab:main} and \ref{tab:alarm}), time to detection and penalized TTD, detection rates within 2 and 5 minutes, false-alarm events and per camera-hour, the share of lead-in frames under alarm, cloud-stratified false-positive rates, detector mAP@50 and mAP@50-95, a pointing game for explanations, bootstrap intervals over fires, seed-level results, and latency on two machines. Evidence: the metrics files of all 120 evaluated runs and the derived tables in the shared \texttt{runs/} folder (\texttt{n3}, \texttt{n4}, \texttt{cloud}). Reproduction check: the validation and test metrics of the DINOv2 encoder run were recomputed on a second machine from the saved predictions with the repository's evaluation code, with the test split scored at the validation-fixed threshold and alarm point, and matched the stored values to the last digit (validation AP 0.8763608875545676, test AP 0.7623474470110374, cloud false-positive rate 0.3005524861878453 and 0.43729903536977494). Separately, all 120 stored metrics files were recomputed from their predictions with the same code and showed no difference. The repository's end-to-end test on synthetic data (313 unit tests and a ten-step pipeline run) also passed on that machine. Limitation: three seeds, 57 test fires.
+
+\noindent\textbf{7. Technical difficulty.} Section VII-A describes weak supervision, collapse detection, gameable alarm metrics, irregular time gaps, data access, single-machine risk and stale results. The code base has 313 automated tests, shared interface validators and a documented review process (more than 35 merged pull requests). Evidence: the repository.
+
+\noindent\textbf{8. Used LaTeX.} The \texttt{.tex} and \texttt{.bib} sources use the IEEEtran class (Computer Society journal option) and are submitted with the PDF.
+
+\noindent\textbf{9. Literature survey.} Section II has five subsections (systems and benchmarks, temporal and continuous-time models, encoders, explainability, positioning) covering the 17 papers of our earlier review and the later additions. All references are cited in the template's numeric style. Limitation: we may have missed relevant work, and the numbers quoted in the review paragraphs were taken from the papers' abstracts and not re-derived.
+
 
 \section{Tools Used, Including Generative AI}
 \textbf{Software and hardware:} Python, PyTorch, the timm and ncps libraries (DINOv2 and CfC), Ultralytics YOLO11, scikit-learn, NumPy and pandas, Matplotlib (all figures except the two qualitative images), FastAPI (replay page), pytest and ruff, Git and GitHub with continuous integration, Google Drive and Colab (backup compute), Kaggle (second-encoder runs), Overleaf and LaTeX (this report). Training used one RTX 5080 laptop GPU and cloud GPUs.
