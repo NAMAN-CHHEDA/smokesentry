@@ -1,36 +1,101 @@
 // SmokeSentry replay page: plain JS, no frameworks. Reads only the /api endpoints (C9).
 // The page replays saved predictions; it never runs a model and never changes a score.
+// Everything below is presentation: scores, theta, k and the first alarm come from the server.
 "use strict";
 
 const $ = (id) => document.getElementById(id);
-const state = { grid: null, timeline: null, idx: 0, ws: null };
+const state = { grid: null, timeline: null, idx: 0, ws: null, runs: {}, fires: {}, lastKind: null };
 
 // Small guarded DOM helpers (the page tests stub a minimal DOM).
 function setText(id, text) { const el = $(id); if (el) el.textContent = text; }
 function setAttr(id, name, value) { const el = $(id); if (el && el.setAttribute) el.setAttribute(name, value); }
+function setHTML(id, html) { const el = $(id); if (el) el.innerHTML = html; }
+function setHidden(id, hidden) { const el = $(id); if (el) el.hidden = hidden; }
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 const ICONS = {
   below: '<circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.7 2.7L16 9.5"/>',
   above: '<path d="M12 3l9.5 17h-19z"/><path d="M12 10v4.5M12 17.6v.1"/>',
+  prealarm: '<path d="M12 3l9.5 17h-19z"/><path d="M12 10v4.5M12 17.6v.1"/>',
   alarm: '<path d="M6 17V11a6 6 0 0 1 12 0v6l1.5 2h-15z"/><path d="M10 21a2 2 0 0 0 4 0"/>',
   loading: '<circle cx="12" cy="12" r="9" stroke-dasharray="14 8"/>',
   error: '<circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.4v.1"/>',
   wait: '<circle cx="12" cy="12" r="9"/><path d="M8 12h8"/>',
   none: '<circle cx="12" cy="12" r="9"/>',
 };
+const PLAY_HTML = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l13-7.5z"/></svg><span>Play from start</span>';
+const STOP_HTML = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg><span>Stop</span>';
 
+// ---------- readable names (display only; the raw id is always shown next to it) ----------
+const ENCODERS = { dinov2s: "DINOv2 ViT-S/14", mnv3l: "MobileNetV3-L" };
+const HEADS = { none: "Per-frame head", lstm: "LSTM", gru: "GRU", cfc: "CfC" };
+
+function friendlyRun(id) {
+  if (!id) return "";
+  const enc = Object.keys(ENCODERS).find((e) => id.includes(`-${e}`));
+  const encName = enc ? ENCODERS[enc] : "";
+  const seed = (id.match(/-s(\d+)(?:-\d{8})?$/) || [])[1];
+  const seedTxt = seed != null ? ` · seed ${seed}` : "";
+  let m;
+  if (id.startsWith("encoder-")) return `${encName || "Encoder"} encoder${id.includes("-frozen") ? " (frozen)" : ""} · single frame${seedTxt}`;
+  if ((m = id.match(/^temporal-([a-z]+)-.*-T(\d+)(?:-([a-z]+))?-s\d/))) {
+    const head = HEADS[m[1]] || m[1].toUpperCase();
+    const variant = m[3] ? ` (${m[3]})` : "";
+    return `${head}${m[1] === "none" ? "" : " temporal head"}${variant} · ${plural(Number(m[2]), "frame")}${encName ? ` · ${encName}` : ""}${seedTxt}`;
+  }
+  if ((m = id.match(/^det-([a-z0-9]+)/))) return `${m[1].toUpperCase().replace("YOLO", "YOLO")} detector${seedTxt}`.replace(/^YOLO(\d+)S/, "YOLO$1s");
+  if (id.startsWith("xai-") && id.includes("gradcam")) return `Grad-CAM${encName ? ` · ${encName} encoder` : ""}`;
+  return id;
+}
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+function friendlyFire(id, camera) {
+  const parts = String(id).split("_");
+  const d = parts[0];
+  if (parts.length < 2 || !/^\d{8}$/.test(d)) return String(id);
+  const date = `${Number(d.slice(6, 8))} ${MONTHS[Number(d.slice(4, 6)) - 1] || "?"} ${d.slice(0, 4)}`;
+  const cam = camera || parts[parts.length - 1];
+  let name = parts.slice(1, parts.length > 2 ? -1 : undefined).join(" ") || "Fire";
+  if (/^fire$/i.test(name)) name = "Unnamed fire";
+  return `${name} · ${date} · ${cam}`;
+}
+
+function optionText(sel) {
+  if (!sel) return "";
+  const o = sel.options && sel.options[sel.selectedIndex];
+  return o ? o.text : sel.value || "";
+}
+
+function fmtOffset(off) {
+  const sign = off > 0 ? "+" : off < 0 ? "−" : "";
+  return `${sign}${Math.abs(off)} s (${sign}${(Math.abs(off) / 60).toFixed(1)} min)`;
+}
+function fmtMin(off) {
+  const sign = off > 0 ? "+" : off < 0 ? "−" : "";
+  return `${sign}${(Math.abs(off) / 60).toFixed(1)} min`;
+}
+function ruleText(t) {
+  return `score ≥ ${Number(t.theta).toFixed(2)} for ${plural(Number(t.k), "frame")} in a row`;
+}
+
+// ---------- status ----------
 function setConn(kind, text) {
   setAttr("conn", "data-state", kind);
   setText("connText", text);
 }
 
-// panel states: loading, wait (no run), below, above, alarm, error, none
+// panel states: loading, wait (no run), below, above, prealarm, alarm, error, none
 function setPanel(kind, label, why) {
   setAttr("panel", "data-state", kind);
   const icon = $("stateIcon");
   if (icon) icon.innerHTML = ICONS[kind] || ICONS.none;
   setText("stateText", label);
   if (why != null) setText("why", why);
+  if (kind !== state.lastKind) {
+    state.lastKind = kind;
+    setText("announce", `Detection state: ${label}.`);
+  }
 }
 
 function reportError(error) {
@@ -41,10 +106,11 @@ function reportError(error) {
   const banner = $("banner");
   if (banner) { banner.textContent = shown; banner.hidden = false; }
   setPanel("error", unreachable ? "Server unreachable" : "Cannot show this frame", shown);
-  const badge = $("stageBadge");
-  if (badge) badge.hidden = true;
+  setHidden("stageBadge", true);
+  setHidden("stageTime", true);
   const empty = $("stageEmpty");
-  if (empty && !$("frame").complete) { empty.hidden = false; setText("stageEmpty", msg); }
+  const frame = $("frame");
+  if (empty && !(frame && frame.complete && frame.naturalWidth)) { empty.hidden = false; setText("stageEmpty", shown); }
 }
 
 function clearBanner() {
@@ -55,9 +121,10 @@ function clearBanner() {
 function stopReplay() {
   if (state.ws) state.ws.close();
   state.ws = null;
-  $("play").textContent = "▶ Replay";
-  setAttr("play", "aria-label", "Replay the sequence");
+  setHTML("play", PLAY_HTML);
+  setAttr("play", "aria-label", "Play the sequence from the first frame");
   setAttr("play", "data-on", "false");
+  updateSpeedHint();
 }
 
 async function getJSON(url) {
@@ -83,89 +150,169 @@ function qs(params) {
 function fillSelect(sel, items, blank) {
   sel.innerHTML = "";
   if (blank) sel.add(new Option(blank, ""));
-  for (const [value, text] of items) sel.add(new Option(text, value));
+  for (const [value, text] of items) {
+    const o = new Option(text, value);
+    o.title = value;
+    sel.add(o);
+  }
 }
 
+// ---------- loading ----------
 async function loadRuns() {
   const runs = await getJSON("/api/runs");
-  fillSelect($("run"), runs.filter((r) => r.pred_splits.length).map((r) => [r.run_id, r.run_id]),
-             "(none)");
-  fillSelect($("detRun"), runs.filter((r) => r.det_splits.length).map((r) => [r.run_id, r.run_id]),
-             "(none)");
-  fillSelect($("xaiRun"), runs.filter((r) => r.has_heatmaps).map((r) => [r.run_id, r.run_id]),
-             "(none)");
-  if ($("run").options.length > 1) $("run").selectedIndex = 1;
+  const opt = (r) => [r.run_id, friendlyRun(r.run_id)];
+  fillSelect($("run"), runs.filter((r) => r.pred_splits.length).map(opt), "No model (frames only)");
+  fillSelect($("detRun"), runs.filter((r) => r.det_splits.length).map(opt), "Off");
+  fillSelect($("xaiRun"), runs.filter((r) => r.has_heatmaps).map(opt), "Off");
+  const run = $("run");
+  if (run.options.length > 1) {
+    const enc = [...run.options].findIndex((o) => o.value.startsWith("encoder-"));
+    run.selectedIndex = enc > 0 ? enc : 1;
+  }
+  updateIds();
+  syncHeatToggle();
 }
 
 async function loadFires() {
   const fires = await getJSON(`/api/fires${qs({ split: $("split").value })}`);
-  fillSelect($("fire"), fires.map((f) => [f.fire_id, `${f.fire_id} (${f.n_frames})`]));
+  state.fires = {};
+  for (const f of fires) state.fires[f.fire_id] = f;
+  fillSelect($("fire"), fires.map((f) => [f.fire_id, `${friendlyFire(f.fire_id, f.camera)} · ${plural(f.n_frames, "frame")}`]));
   await loadTimeline();
+}
+
+function updateIds() {
+  for (const [sel, id] of [["run", "runId"], ["detRun", "detId"], ["xaiRun", "xaiId"], ["fire", "fireId"]]) {
+    const el = $(sel);
+    const v = el ? el.value : "";
+    setText(id, v || " ");
+    setAttr(id, "title", v || "");
+    if (el && el.setAttribute) el.setAttribute("title", v ? `${optionText(el)}\n${v}` : optionText(el));
+  }
+}
+
+function updateContext() {
+  const run = $("run") ? $("run").value : "";
+  const name = run ? friendlyRun(run) : "No model selected";
+  setText("runName", name);
+  setAttr("runChip", "title", run ? `Model being replayed: ${run}` : "No model selected");
+  setText("ctxModel", name);
+  const fire = $("fire") ? $("fire").value : "";
+  const f = state.fires[fire];
+  setText("ctxSeq", fire ? friendlyFire(fire, f && f.camera) : "–");
+  updateIds();
 }
 
 async function loadTimeline() {
   stopReplay();
   state.timeline = null;
   const fire = $("fire").value;
+  updateContext();
   if (!fire) {
     $("status").textContent = "No fires in this split.";
-    setPanel("none", "No sequence", "This split has no fires. Pick another split.");
+    setPanel("none", "No sequence", "This split has no sequences. Pick another split.");
     return;
   }
   setPanel("loading", "Loading saved predictions", "Reading the saved predictions for this sequence.");
-  setText("runName", $("run").value || "none");
   const t = await getJSON(`/api/fires/${encodeURIComponent(fire)}/timeline${qs({
     run_id: $("run").value, theta: $("theta").value, k: $("k").value })}`);
   state.timeline = t;
   if ($("theta").value === "") $("theta").value = t.theta;
   if ($("k").value === "") $("k").value = t.k;
+  setText("ctxRule", t.p_smoke ? ruleText(t) : "–");
   const first = t.labels.indexOf(1);
   state.idx = first >= 0 ? first : 0;
   await showFrame();
 }
 
+// ---------- the alarm rule, as displayed ----------
+// Same rule as smokesentry/temporal/alarm.py: a frame meets the rule when it ends a run of
+// k consecutive frames with p >= theta. The first alarm is the first such frame at or after
+// ignition (from the server); a frame that meets the rule before ignition is a false alarm.
+function streakAt(t, i) {
+  let n = 0;
+  for (let j = i; j >= 0 && t.p_smoke[j] >= t.theta; j--) n++;
+  return n;
+}
+
 // What the page says about one frame. Uses only the saved score, the alarm rule and the label.
 function frameState(t, i) {
   if (!t.p_smoke) {
-    return { kind: "wait", label: "Waiting for a run",
-             why: "No run is selected, so there are no scores. Pick a run to see the model's output." };
+    return { kind: "wait", label: "Waiting for a model",
+             why: "No scoring model is selected, so there are no scores. Pick a model in Analysis setup." };
   }
-  const p = t.p_smoke[i], off = t.offsets[i];
+  const p = t.p_smoke[i], off = t.offsets[i], k = Number(t.k);
   const thr = Number(t.theta).toFixed(2), score = p.toFixed(3);
+  const streak = streakAt(t, i);
   if (t.alarm_offset != null && off >= t.alarm_offset) {
-    return { kind: "alarm", label: "Alarm rule fired",
-             why: `The score stayed at or above ${thr} for ${t.k} consecutive frame${t.k > 1 ? "s" : ""}; the first alarm came ${t.alarm_offset} s after ignition. A score is not a confirmed fire.` };
+    const at = off === t.alarm_offset
+      ? `This is the frame where the rule was first met after ignition: the score was at or above ${thr} for ${plural(k, "consecutive frame")}.`
+      : `The alarm was raised ${t.alarm_offset} s after ignition and stays raised for the rest of the replay. This frame scores ${score}, ${p >= t.theta ? "at or above" : "below"} the threshold.`;
+    return { kind: "alarm", label: "Alarm raised", streak,
+             why: `${at} An alarm is the model's output, not a confirmed fire.` };
+  }
+  if (off < 0 && streak >= k) {
+    return { kind: "prealarm", label: "Rule met before ignition", streak,
+             why: `The score has been at or above ${thr} for ${plural(streak, "frame")} in a row, which meets the rule, but this frame is before ignition. Evaluation counts this as a false alarm, so it is not the first alarm.` };
   }
   if (p >= t.theta) {
-    return { kind: "above", label: "Above threshold",
-             why: `The score ${score} is at or above ${thr}, but the alarm needs ${t.k} consecutive frame${t.k > 1 ? "s" : ""}.` };
+    const left = k - streak;
+    return { kind: "above", label: "Above threshold", streak,
+             why: `The score ${score} is at or above ${thr}. The alarm needs ${plural(k, "consecutive frame")}; this is ${streak} of ${k}, so ${plural(left, "more qualifying frame")} ${left === 1 ? "is" : "are"} needed.` };
   }
-  return { kind: "below", label: "Below threshold",
+  return { kind: "below", label: "Below threshold", streak,
            why: `The score ${score} is under the alarm threshold ${thr}. This is the model's output for this frame, not a statement that no smoke is present.` };
 }
 
 function renderPanel(t, i, fire, off) {
   const s = frameState(t, i), g = state.grid;
   setPanel(s.kind, s.label, s.why);
+  const n = t.offsets.length;
+  setText("panelFrame", `Frame ${i + 1} of ${n}`);
   const p = t.p_smoke ? t.p_smoke[i] : null;
   setText("scoreNum", p == null ? "–" : p.toFixed(2));
   const fill = $("meterFill"), thr = $("meterThr");
   if (fill) fill.style.width = p == null ? "0%" : `${Math.max(0, Math.min(1, p)) * 100}%`;
   if (thr) thr.style.left = `${Math.max(0, Math.min(1, Number(t.theta))) * 100}%`;
-  setText("meterLabel", t.p_smoke ? `threshold ${Number(t.theta).toFixed(2)}` : "threshold");
-  setText("fFire", fire);
-  const mins = off / 60;
-  setText("fOffset", `${off >= 0 ? "+" : "−"}${Math.abs(off)} s (${off >= 0 ? "+" : "−"}${Math.abs(mins).toFixed(1)} min)`);
-  setText("fIndex", `${i + 1} of ${t.offsets.length}`);
+  setText("meterLabel", t.p_smoke ? `threshold θ ${Number(t.theta).toFixed(2)}` : "threshold");
+
+  const k = Number(t.k);
+  if (t.p_smoke) {
+    const on = Math.min(s.streak, k);
+    setText("streakText", s.streak > k ? `${s.streak} (rule needs ${k})` : `${on} of ${k} needed`);
+    const shown = Math.min(k, 12);
+    setHTML("streakDots", Array.from({ length: shown }, (_, j) => `<i class="${j < Math.min(on, shown) ? "on" : ""}"></i>`).join(""));
+  } else {
+    setText("streakText", "–");
+    setHTML("streakDots", "");
+  }
+  setText("fAlarm", t.p_smoke ? (t.alarm_offset == null ? "None: rule never met after ignition" : `${fmtOffset(t.alarm_offset)} after ignition`) : "–");
+
+  const f = state.fires[fire];
+  setHTML("fFire", `${esc(friendlyFire(fire, f && f.camera))}<small title="${esc(fire)}">${esc(fire)}</small>`);
+  setText("fCam", (f && f.camera) || String(fire).split("_").pop());
+  setText("fIndex", `${i + 1} of ${n}`);
+  setText("fOffset", fmtOffset(off));
   setText("fLabel", t.labels[i] === 1 ? "Smoke visible (after ignition)" : "No smoke yet (before ignition)");
-  setText("fAlarm", t.p_smoke ? (t.alarm_offset == null ? "none in this sequence" : `${t.alarm_offset} s after ignition`) : "–");
-  setText("fRule", t.p_smoke ? `score ≥ ${Number(t.theta).toFixed(2)} for ${t.k} frame${t.k > 1 ? "s" : ""}` : "–");
+  const run = $("run") ? $("run").value : "";
+  setHTML("fModel", run
+    ? `${esc(friendlyRun(run))}<small><span title="${esc(run)}">${esc(run)}</span></small><button class="copy" type="button" data-copy="${esc(run)}" aria-label="Copy the model run ID">Copy ID</button>`
+    : "None");
+  setText("fRule", t.p_smoke ? ruleText(t) : "–");
   if (g) {
     setText("fInput", `${g.img_w} × ${g.img_h} px`);
     setText("fTiles", `${g.n_tiles} (${g.rows} × ${g.cols}), ${g.tile} px, stride ${g.stride}`);
   }
   const badge = $("stageBadge");
-  if (badge) { badge.hidden = false; badge.textContent = `${s.label}${p == null ? "" : ` · ${p.toFixed(2)}`}`; }
+  if (badge) {
+    badge.hidden = false;
+    if (badge.setAttribute) badge.setAttribute("data-state", s.kind);
+    setText("stageBadgeText", `${s.label}${p == null ? "" : ` · ${p.toFixed(2)}`}`);
+  }
+  const st = $("stageTime");
+  if (st) { st.hidden = false; st.textContent = `${fmtMin(off)} from ignition`; }
+  setText("pFrame", `Frame ${i + 1} of ${n}`);
+  setText("pTime", `${fmtOffset(off)} from ignition · ${t.labels[i] === 1 ? "smoke visible" : "before ignition"}`);
 }
 
 async function showFrame() {
@@ -178,8 +325,14 @@ async function showFrame() {
     run_id: $("run").value, det_run: $("detRun").value, xai_run: $("xaiRun").value })}`);
   drawOverlay(ov);
   const heat = $("heat");
-  if (ov.heatmap_url && $("showHeat").checked) { heat.src = ov.heatmap_url; heat.style.display = "block"; }
+  const wantHeat = $("showHeat").checked && $("xaiRun").value;
+  if (ov.heatmap_url && wantHeat) { heat.src = ov.heatmap_url; heat.style.display = "block"; }
   else heat.style.display = "none";
+  setHidden("capHeat", !(ov.heatmap_url && wantHeat));
+  setHidden("capBox", !$("detRun").value);
+  setText("evSub", wantHeat && !ov.heatmap_url
+    ? "No heatmap was saved for this frame, so only the frame and the other layers are shown."
+    : `The camera frame at ${fmtMin(off)} from ignition, with the selected evidence layers drawn on top.`);
   const p = t.p_smoke ? t.p_smoke[state.idx].toFixed(3) : "n/a";
   const alarm = t.alarm_offset == null ? "no alarm" : `alarm at ${t.alarm_offset}s`;
   $("status").textContent = `${fire} · offset ${off}s · label ${t.labels[state.idx]} · p(smoke) ${p} · ${alarm}`;
@@ -188,81 +341,143 @@ async function showFrame() {
   drawTimeline();
 }
 
+// ---------- evidence overlay ----------
 function drawOverlay(ov) {
   const g = state.grid, c = $("overlay"), ctx = c.getContext("2d");
   c.width = g.img_w; c.height = g.img_h;
   ctx.clearRect(0, 0, c.width, c.height);
+  const sans = "-apple-system, BlinkMacSystemFont, system-ui, sans-serif";
   if (ov.p_tiles && $("showGrid").checked) {
+    // Tiles overlap by (tile - stride) px; each cell is drawn once over its own stride so the
+    // shading never doubles up. The last row and column take the full tile width.
     for (let i = 0; i < g.n_tiles; i++) {
       const r = Math.floor(i / g.cols), col = i % g.cols;
       const x = col * g.stride, y = r * g.stride, p = ov.p_tiles[i];
-      ctx.fillStyle = `rgba(217, 130, 53, ${0.6 * p})`;
-      ctx.fillRect(x, y, g.tile, g.tile);
-      ctx.strokeStyle = "rgba(255,255,255,0.22)";
-      ctx.lineWidth = 2;
-      ctx.strokeRect(x, y, g.tile, g.tile);
-      ctx.fillStyle = "rgba(255,255,255,0.92)";
-      ctx.font = "600 24px -apple-system, system-ui, sans-serif";
-      ctx.fillText(p.toFixed(2), x + 10, y + 32);
+      const w = col === g.cols - 1 ? g.img_w - x : g.stride;
+      const h = r === g.rows - 1 ? g.img_h - y : g.stride;
+      ctx.fillStyle = `rgba(210, 138, 53, ${0.62 * p})`;
+      ctx.fillRect(x, y, w, h);
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.10)";
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(x + 0.75, y + 0.75, w - 1.5, h - 1.5);
+      ctx.font = `600 22px ${sans}`;
+      ctx.shadowColor = "rgba(0, 0, 0, 0.65)"; ctx.shadowBlur = 6;
+      ctx.fillStyle = p >= 0.05 ? "rgba(255, 255, 255, 0.95)" : "rgba(255, 255, 255, 0.42)";
+      ctx.fillText(p.toFixed(2), x + 12, y + 32);
+      ctx.shadowBlur = 0;
     }
   }
   for (const [x1, y1, x2, y2, conf] of ov.boxes) {
-    ctx.strokeStyle = "#3ec9b0"; ctx.lineWidth = 5;
+    ctx.strokeStyle = "#79a6e6"; ctx.lineWidth = 4;
     ctx.strokeRect(x1, y1, x2 - x1, y2 - y1);
-    ctx.fillStyle = "#3ec9b0"; ctx.font = "600 26px -apple-system, system-ui, sans-serif";
-    ctx.fillText(conf.toFixed(2), x1 + 4, Math.max(26, y1 - 8));
+    const label = `detector ${conf.toFixed(2)}`;
+    ctx.font = `600 24px ${sans}`;
+    const tw = ctx.measureText(label).width, ly = Math.max(0, y1 - 36);
+    ctx.fillStyle = "rgba(8, 11, 15, 0.82)";
+    ctx.fillRect(x1, ly, tw + 16, 32);
+    ctx.fillStyle = "#cfe0f7";
+    ctx.fillText(label, x1 + 8, ly + 24);
   }
 }
 
-const TL_PAD = 30;
+// ---------- timeline ----------
+const TL = { l: 44, r: 18, t: 16, b: 28 };
 
 function drawTimeline() {
-  const t = state.timeline, c = $("timeline"), ctx = c.getContext("2d");
+  const t = state.timeline, c = $("timeline");
+  if (!t || !c || !c.getContext) return;
+  const ctx = c.getContext("2d");
   const dpr = window.devicePixelRatio || 1;
-  const W = c.clientWidth, H = c.clientHeight, pad = TL_PAD;
+  const W = c.clientWidth, H = c.clientHeight;
   c.width = Math.round(W * dpr); c.height = Math.round(H * dpr);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   const css = getComputedStyle(document.documentElement);
   const v = (name) => css.getPropertyValue(name).trim();
   ctx.clearRect(0, 0, W, H);
-  const sans = "-apple-system, system-ui, sans-serif";
-  const o0 = t.offsets[0], o1 = t.offsets[t.offsets.length - 1] || o0 + 1;
-  const X = (o) => pad + (W - 2 * pad) * (o - o0) / Math.max(1, o1 - o0);
-  const Y = (p) => H - pad - (H - 2 * pad) * p;
-  ctx.strokeStyle = v("--line-c"); ctx.lineWidth = 1;
-  ctx.strokeRect(pad, pad, W - 2 * pad, H - 2 * pad);
-  ctx.fillStyle = v("--muted"); ctx.font = `12px ${sans}`;
-  ctx.fillText(`${o0}s`, pad, H - 9); ctx.fillText(`${o1}s`, W - pad - 34, H - 9);
-  ctx.fillText("1.0", 4, pad + 4); ctx.fillText("0", 12, H - pad + 4);
-  ctx.fillText("ignition", X(0) + 4, pad - 9);
-  ctx.beginPath(); ctx.moveTo(X(0), pad); ctx.lineTo(X(0), H - pad); ctx.stroke();
+  const sans = "-apple-system, BlinkMacSystemFont, system-ui, sans-serif";
+  const n = t.offsets.length;
+  const o0 = t.offsets[0], o1 = t.offsets[n - 1] > o0 ? t.offsets[n - 1] : o0 + 1;
+  const pw = W - TL.l - TL.r, ph = H - TL.t - TL.b;
+  const X = (o) => TL.l + pw * (o - o0) / (o1 - o0);
+  const Y = (p) => TL.t + ph * (1 - p);
+
+  // ground truth: frames labelled as smoke visible
+  const firstPos = t.labels.indexOf(1);
+  if (firstPos >= 0) {
+    ctx.fillStyle = v("--c-post");
+    ctx.fillRect(X(t.offsets[firstPos]), TL.t, X(o1) - X(t.offsets[firstPos]), ph);
+  }
+  // y grid
+  ctx.font = `11.5px ${sans}`; ctx.textBaseline = "middle"; ctx.textAlign = "right";
+  for (const p of [0, 0.5, 1]) {
+    ctx.strokeStyle = v("--c-grid"); ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(TL.l, Math.round(Y(p)) + 0.5); ctx.lineTo(W - TL.r, Math.round(Y(p)) + 0.5); ctx.stroke();
+    ctx.fillStyle = v("--c-axis"); ctx.fillText(p.toFixed(1), TL.l - 10, Y(p));
+  }
+  // x ticks in minutes from ignition
+  const span = (o1 - o0) / 60, step = span > 60 ? 20 : span > 24 ? 10 : 5;
+  ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
+  for (let m = Math.ceil(o0 / 60 / step) * step; m * 60 <= o1; m += step) {
+    const x = X(m * 60);
+    ctx.fillStyle = v("--c-axis");
+    ctx.fillText(m === 0 ? "0" : `${m > 0 ? "+" : "−"}${Math.abs(m)} min`, x, H - 8);
+    ctx.fillRect(Math.round(x), TL.t + ph, 1, 4);
+  }
+  // ignition
+  if (0 >= o0 && 0 <= o1) {
+    ctx.strokeStyle = v("--c-ign"); ctx.lineWidth = 1.2; ctx.setLineDash([2, 4]);
+    ctx.beginPath(); ctx.moveTo(Math.round(X(0)) + 0.5, TL.t); ctx.lineTo(Math.round(X(0)) + 0.5, TL.t + ph); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = v("--c-ign"); ctx.font = `600 11.5px ${sans}`; ctx.textAlign = "right";
+    ctx.fillText("Ignition", X(0) - 6, TL.t + 12);
+  }
   if (!t.p_smoke) {
-    ctx.fillStyle = v("--fg-2"); ctx.font = `14px ${sans}`;
-    ctx.fillText("No run selected: pick a run to see the score over time.", pad + 14, H / 2);
+    ctx.fillStyle = v("--fg-2"); ctx.font = `14px ${sans}`; ctx.textAlign = "left";
+    ctx.fillText("No scoring model selected: pick one in Analysis setup to see the score over time.", TL.l + 14, TL.t + ph / 2);
+    setAttr("timeline", "aria-label", "No scores: no scoring model is selected.");
+    setText("tlFoot", "");
     return;
   }
-  ctx.setLineDash([5, 5]);
-  ctx.beginPath(); ctx.moveTo(pad, Y(t.theta)); ctx.lineTo(W - pad, Y(t.theta)); ctx.stroke();
+  // threshold
+  const yT = Math.round(Y(t.theta)) + 0.5;
+  ctx.strokeStyle = v("--c-thr"); ctx.lineWidth = 1.4; ctx.setLineDash([6, 5]);
+  ctx.beginPath(); ctx.moveTo(TL.l, yT); ctx.lineTo(W - TL.r, yT); ctx.stroke();
   ctx.setLineDash([]);
-  ctx.fillStyle = v("--muted"); ctx.fillText(`θ ${Number(t.theta).toFixed(2)}`, W - pad - 48, Y(t.theta) - 6);
-  ctx.strokeStyle = v("--accent"); ctx.lineWidth = 2.5; ctx.lineJoin = "round";
+  ctx.fillStyle = v("--c-thr"); ctx.font = `600 11.5px ${sans}`; ctx.textAlign = "right";
+  ctx.fillText(`θ ${Number(t.theta).toFixed(2)}`, W - TL.r - 2, yT - 6);
+  // rule met before ignition (counted as false alarms by the evaluation)
+  let faCount = 0, run = 0;
+  ctx.fillStyle = v("--c-fa");
+  t.p_smoke.forEach((p, i) => {
+    run = p >= t.theta ? run + 1 : 0;
+    if (run >= t.k && t.offsets[i] < 0) { faCount++; ctx.fillRect(Math.round(X(t.offsets[i])) - 1.5, TL.t + ph - 9, 3, 9); }
+  });
+  // score
+  ctx.strokeStyle = v("--c-score"); ctx.lineWidth = 2; ctx.lineJoin = "round"; ctx.lineCap = "round";
   ctx.beginPath();
   t.offsets.forEach((o, i) => (i ? ctx.lineTo(X(o), Y(t.p_smoke[i])) : ctx.moveTo(X(o), Y(t.p_smoke[i]))));
   ctx.stroke();
-  ctx.fillStyle = v("--accent");
-  t.offsets.forEach((o, i) => { ctx.beginPath(); ctx.arc(X(o), Y(t.p_smoke[i]), 3, 0, 7); ctx.fill(); });
+  ctx.fillStyle = v("--c-score");
+  if (pw / n > 6) t.offsets.forEach((o, i) => { ctx.beginPath(); ctx.arc(X(o), Y(t.p_smoke[i]), 2.2, 0, 7); ctx.fill(); });
+  // first alarm
   if (t.alarm_offset != null) {
-    ctx.strokeStyle = v("--alarm"); ctx.lineWidth = 2.5;
-    ctx.beginPath(); ctx.moveTo(X(t.alarm_offset), pad); ctx.lineTo(X(t.alarm_offset), H - pad); ctx.stroke();
-    ctx.fillStyle = v("--alarm"); ctx.font = `600 12px ${sans}`;
-    ctx.fillText("ALARM", X(t.alarm_offset) + 6, pad + 14);
+    const xa = Math.round(X(t.alarm_offset)) + 0.5;
+    ctx.strokeStyle = v("--c-alarm"); ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(xa, TL.t); ctx.lineTo(xa, TL.t + ph); ctx.stroke();
+    ctx.fillStyle = v("--c-alarm"); ctx.font = `600 11.5px ${sans}`; ctx.textAlign = "left";
+    ctx.fillText(`Alarm ${t.alarm_offset >= 0 ? "+" : ""}${t.alarm_offset} s`, xa + 6, TL.t + 12);
   }
+  // current frame
   const xc = X(t.offsets[state.idx]), yc = Y(t.p_smoke[state.idx]);
-  ctx.strokeStyle = v("--fg"); ctx.lineWidth = 1;
-  ctx.beginPath(); ctx.moveTo(xc, pad); ctx.lineTo(xc, H - pad); ctx.stroke();
-  ctx.fillStyle = v("--fg");
-  ctx.beginPath(); ctx.arc(xc, yc, 5.5, 0, 7); ctx.fill();
-  ctx.strokeStyle = v("--accent"); ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(xc, yc, 8, 0, 7); ctx.stroke();
+  ctx.strokeStyle = "rgba(244, 247, 245, 0.45)"; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(Math.round(xc) + 0.5, TL.t); ctx.lineTo(Math.round(xc) + 0.5, TL.t + ph); ctx.stroke();
+  ctx.fillStyle = v("--bg");
+  ctx.beginPath(); ctx.arc(xc, yc, 6, 0, 7); ctx.fill();
+  ctx.strokeStyle = v("--c-cur"); ctx.lineWidth = 2.2; ctx.beginPath(); ctx.arc(xc, yc, 6, 0, 7); ctx.stroke();
+
+  const alarmTxt = t.alarm_offset == null ? "the rule is never met after ignition" : `the first alarm is ${t.alarm_offset} s after ignition`;
+  setAttr("timeline", "aria-label", `Smoke score for ${n} frames from ${fmtMin(o0)} to ${fmtMin(o1)} around ignition. Threshold ${Number(t.theta).toFixed(2)}; ${alarmTxt}. Current frame ${state.idx + 1}, score ${t.p_smoke[state.idx].toFixed(2)}. Use the left and right arrow keys to move between frames.`);
+  setText("tlFoot", `${n} frames, about ${Math.round((o1 - o0) / Math.max(1, n - 1))} s apart. ${faCount ? `${plural(faCount, "frame")} met the rule before ignition (false-alarm frames). ` : "No frame met the rule before ignition. "}${t.alarm_offset == null ? "No alarm after ignition." : `First alarm ${fmtOffset(t.alarm_offset)} after ignition.`}`);
 }
 
 function moveTo(index) {
@@ -275,9 +490,9 @@ function moveTo(index) {
 $("timeline").addEventListener("click", (ev) => {
   const t = state.timeline;
   if (!t) return;
-  const rect = ev.target.getBoundingClientRect(), pad = TL_PAD, W = rect.width;
+  const rect = ev.target.getBoundingClientRect(), W = rect.width;
   const o0 = t.offsets[0], o1 = t.offsets[t.offsets.length - 1];
-  const o = o0 + (o1 - o0) * (ev.clientX - rect.left - pad) / (W - 2 * pad);
+  const o = o0 + (o1 - o0) * (ev.clientX - rect.left - TL.l) / (W - TL.l - TL.r);
   let best = 0;
   t.offsets.forEach((v, i) => { if (Math.abs(v - o) < Math.abs(t.offsets[best] - o)) best = i; });
   moveTo(best);
@@ -287,18 +502,26 @@ $("timeline").addEventListener("keydown", (ev) => {
   const t = state.timeline;
   if (!t) return;
   const keys = { ArrowLeft: state.idx - 1, ArrowRight: state.idx + 1, Home: 0, End: t.offsets.length - 1 };
-  if (ev.key in keys) { ev.preventDefault(); moveTo(keys[ev.key]); }
+  if (ev.key in keys) { ev.preventDefault(); ev.stopPropagation(); moveTo(keys[ev.key]); }
 });
 
-$("play").addEventListener("click", () => {
-  if (state.ws) { stopReplay(); return; }
+// ---------- replay ----------
+function updateSpeedHint(changedWhilePlaying) {
+  const t = state.timeline, sp = Number($("speed") ? $("speed").value : 0);
+  if (changedWhilePlaying) { setText("speedHint", "applies when you play again"); return; }
+  if (!t || !t.offsets || t.offsets.length < 2 || !sp) { setText("speedHint", ""); return; }
+  const gap = (t.offsets[t.offsets.length - 1] - t.offsets[0]) / (t.offsets.length - 1);
+  setText("speedHint", `≈ ${(gap / sp).toFixed(1)} s per frame`);
+}
+
+function startReplay() {
   const run = $("run").value;
-  if (!run) { $("status").textContent = "Pick a run to replay."; setPanel("wait", "Waiting for a run", "Pick a run to replay."); return; }
+  if (!run) { $("status").textContent = "Pick a run to replay."; setPanel("wait", "Waiting for a model", "Pick a scoring model in Analysis setup to replay."); return; }
   const proto = location.protocol === "https:" ? "wss" : "ws";
   const ws = new WebSocket(`${proto}://${location.host}/api/replay/${encodeURIComponent($("fire").value)}${qs({
     run_id: run, speed: $("speed").value, theta: $("theta").value, k: $("k").value })}`);
   state.ws = ws;
-  $("play").textContent = "■ Stop";
+  setHTML("play", STOP_HTML);
   setAttr("play", "aria-label", "Stop the replay");
   setAttr("play", "data-on", "true");
   ws.onmessage = (ev) => {
@@ -309,7 +532,24 @@ $("play").addEventListener("click", () => {
   };
   ws.onclose = () => { if (state.ws === ws) stopReplay(); };
   ws.onerror = () => reportError("Replay connection failed; check the selected run and parameters.");
+}
+
+$("play").addEventListener("click", () => {
+  if (state.ws) { stopReplay(); return; }
+  startReplay();
 });
+$("prev").addEventListener("click", () => moveTo(state.idx - 1));
+$("next").addEventListener("click", () => moveTo(state.idx + 1));
+$("speed").addEventListener("change", () => updateSpeedHint(Boolean(state.ws)));
+
+// ---------- setup controls ----------
+function syncHeatToggle() {
+  const has = Boolean($("xaiRun").value), box = $("showHeat");
+  box.disabled = !has;
+  setAttr("heatToggle", "data-disabled", String(!has));
+  setAttr("heatToggle", "title", has ? "Show the saved Grad-CAM heatmap" : "Choose a heatmap source in Analysis setup first");
+  setHidden("heatOpacityWrap", !(has && box.checked));
+}
 
 $("run").addEventListener("change", () => {
   $("theta").value = "";
@@ -319,20 +559,52 @@ $("run").addEventListener("change", () => {
 for (const id of ["theta", "k", "fire"]) {
   $(id).addEventListener("change", () => loadTimeline().catch(reportError));
 }
-for (const id of ["detRun", "xaiRun", "showGrid", "showHeat"]) {
-  $(id).addEventListener("change", () => showFrame().catch(reportError));
+$("resetRule").addEventListener("click", () => {
+  $("theta").value = "";
+  $("k").value = "";
+  return loadTimeline().catch(reportError);
+});
+$("xaiRun").addEventListener("change", () => {
+  if ($("xaiRun").value) $("showHeat").checked = true;
+  syncHeatToggle();
+  updateIds();
+  return showFrame().catch(reportError);
+});
+$("detRun").addEventListener("change", () => { updateIds(); return showFrame().catch(reportError); });
+for (const id of ["showGrid", "showHeat"]) {
+  $(id).addEventListener("change", () => { syncHeatToggle(); return showFrame().catch(reportError); });
 }
+$("heatOpacity").addEventListener("input", () => { $("heat").style.opacity = String(Number($("heatOpacity").value) / 100); });
+$("fModel").addEventListener("click", (ev) => {
+  const b = ev.target && ev.target.closest ? ev.target.closest("[data-copy]") : null;
+  if (!b || !navigator.clipboard) return;
+  navigator.clipboard.writeText(b.getAttribute("data-copy")).then(() => {
+    b.textContent = "Copied";
+    setTimeout(() => { b.textContent = "Copy ID"; }, 1400);
+  }).catch(() => {});
+});
 $("split").addEventListener("change", () => loadFires().catch(reportError));
 $("frame").addEventListener("load", () => {
   const e = $("stageEmpty");
   if (e) e.hidden = true;
 });
-$("frame").addEventListener("error", () => reportError("Processed frame is missing or unreadable."));
+$("frame").addEventListener("error", () => reportError("Processed frame is missing or unreadable. Only some sequences are on this computer; pick another sequence."));
 $("heat").addEventListener("error", () => {
   $("heat").style.display = "none";
   reportError("Heatmap is missing or unreadable.");
 });
 window.addEventListener("resize", () => state.timeline && drawTimeline());
+
+// Space plays or stops; arrow keys step frames, unless a form control has focus.
+if (document.addEventListener) {
+  document.addEventListener("keydown", (ev) => {
+    const tag = ev.target && ev.target.tagName;
+    if (["INPUT", "SELECT", "TEXTAREA", "BUTTON"].includes(tag) || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+    if (ev.key === " ") { ev.preventDefault(); $("play").click(); }
+    else if (ev.key === "ArrowLeft") { ev.preventDefault(); moveTo(state.idx - 1); }
+    else if (ev.key === "ArrowRight") { ev.preventDefault(); moveTo(state.idx + 1); }
+  });
+}
 
 (async () => {
   try {
