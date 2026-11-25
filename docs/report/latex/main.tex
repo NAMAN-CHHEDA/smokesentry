@@ -307,7 +307,21 @@ DINOv2 + GRU $T=8$ + aggr. & 51.42$\pm$1.55 & 880.85$\pm$48.48 & 1268$\pm$246 \\
 \end{table}
 
 \subsection{Replay application}
-For people, a small web page replays a saved test fire frame by frame with the 45-tile score grid, the probability timeline, the alarm at the validation-tuned point, detector boxes and optionally a heatmap. It runs no model and needs no GPU. Its demo fires were chosen by eye before looking at any model output. On the main demo fire the GRU $T=8$ head alarms 176 seconds after the first visible plume.
+For people, a small web page replays a saved test fire frame by frame with the 45-tile score grid, the probability timeline, the alarm at the validation-tuned point, detector boxes and optionally a heatmap. It runs no model and needs no GPU. Its demo fires were chosen by eye before looking at any model output. Fig.~\ref{fig:demogrid} shows what the page draws for one frame of the main demo fire, about ten minutes after ignition: the two tiles that cover the plume score 1.00, all tiles below the horizon score 0.00, and the detector's most confident box (0.53) sits on the plume, while its other boxes have low confidence and lie on the sky. Fig.~\ref{fig:demotl} compares the score timelines of the same fire. The single-frame encoder alarms 116 seconds after the first visible plume and the GRU $T=8$ head 176 seconds after it; before ignition both cross the threshold on some frames, which the evaluation counts as false alarms: the encoder's score hovers around the threshold for the whole lead-in, while the GRU score stays lower and smoother but rises above it in a burst about ten minutes before ignition. On this one fire the window therefore does not alarm earlier, which is a reminder that the averaged gains of Table~\ref{tab:alarm} need not hold for each fire.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{fig_demo_grid.jpg}
+\caption{One test frame of the main demo fire, 597 seconds after ignition, as drawn by the replay page (interface cropped away). Numbers and orange shading: per-tile smoke scores of the single-frame DINOv2 encoder; cyan boxes: YOLO11s detections with their confidence.}
+\label{fig:demogrid}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{fig_demo_timelines.jpg}
+\caption{Frame score over the whole demo fire (about $-39$ to $+40$ minutes; vertical axis 0 to 1, dashed line: threshold 0.30, thin grey line: ignition, red line: first alarm). (a)~Single-frame encoder; (b)~GRU $T=8$ head. Both use their validation alarm point ($k=1$).}
+\label{fig:demotl}
+\end{figure}
 
 %==============================================================================
 \section{Discussion}
@@ -355,7 +369,7 @@ We thank the HPWREN project for the FIgLib data. Generative AI use is disclosed 
 The criteria are listed in the order of the course rubric. ``Evidence'' names files or sections the teaching team can open; we state limitations where they apply.
 \textbf{Access for the teaching team:} the source repository is \url{https://github.com/NAMAN-CHHEDA/smokesentry} and the shared data and runs folder is \url{https://drive.google.com/drive/folders/1vn7XEc-CghEaomRcss9RIXQyFxxSISfK}. The repository is public, and the folder can be opened with any SJSU account.
 
-\noindent\textbf{1. Report (format, completeness, language, plagiarism).} The report is in the IEEE Computer Society journal format, with abstract, keywords, related work, method, setup, results, discussion, conclusion, CRediT statement, references and these appendices. It contains no code and no screenshots; the two qualitative images in Fig.~\ref{fig:cam} are model-output overlays that cannot be shown otherwise. The main text, without appendices and references, is longer than six pages (about 6,900 words with six tables and five figures). The prose is written by the authors with AI assistance (Appendix~B); no passage is copied from a source, and references follow the template's style. Limitation: we have not run a similarity check.
+\noindent\textbf{1. Report (format, completeness, language, plagiarism).} The report is in the IEEE Computer Society journal format, with abstract, keywords, related work, method, setup, results, discussion, conclusion, CRediT statement, references and these appendices. It contains no code. The qualitative images are model outputs: Grad-CAM overlays (Fig.~\ref{fig:cam}), one frame with tile scores and detector boxes (Fig.~\ref{fig:demogrid}) and two score timelines (Fig.~\ref{fig:demotl}). The last two come from captures of the replay page with the interface cropped away, because the page is where these overlays are drawn. The main text, without appendices and references, is longer than six pages (about 6,900 words with six tables and five figures). The prose is written by the authors with AI assistance (Appendix~B); no passage is copied from a source, and references follow the template's style. Limitation: we have not run a similarity check.
 
 \noindent\textbf{2. Sustainability.} Section VI-B maps the work to SDG 13, 15, 11 and 3 and states that it is a prototype with no deployment claim; Section VI-B also gives the compute footprint (8.7 and 23.7 GPU-hours for the two encoder trainings, about one hour for 42 temporal runs). Evidence: training logs in the shared runs folder (\texttt{train\_log.csv} of each encoder run).
 
@@ -375,7 +389,7 @@ The criteria are listed in the order of the course rubric. ``Evidence'' names fi
 
 
 \section{Tools Used, Including Generative AI}
-\textbf{Software and hardware:} Python, PyTorch, the timm and ncps libraries (DINOv2 and CfC), Ultralytics YOLO11, scikit-learn, NumPy and pandas, Matplotlib (all figures except the two qualitative images), FastAPI (replay page), pytest and ruff, Git and GitHub with continuous integration, Google Drive and Colab (backup compute), Kaggle (second-encoder runs), Overleaf and LaTeX (this report). Training used one RTX 5080 laptop GPU and cloud GPUs.
+\textbf{Software and hardware:} Python, PyTorch, the timm and ncps libraries (DINOv2 and CfC), Ultralytics YOLO11, scikit-learn, NumPy and pandas, Matplotlib (all plots; the four qualitative images come from the Grad-CAM tool and the replay page), FastAPI (replay page), pytest and ruff, Git and GitHub with continuous integration, Google Drive and Colab (backup compute), Kaggle (second-encoder runs), Overleaf and LaTeX (this report). Training used one RTX 5080 laptop GPU and cloud GPUs.
 
 \textbf{Generative AI:} Claude and Claude Code (Anthropic) were used for code generation and review, for the analysis scripts, for drafting and editing the text of this report and of section drafts, for explaining technical concepts, for checking citations against Crossref and arXiv, and for tagging the cloud-cover labels. All reported numbers were copied from files produced by our evaluation code and checked by a person; the cloud tags were checked by an independent human tagger on 20 fires; and the text was assembled and checked against the source files by one author (N.C.). We did not use generative AI to invent data, results or references.
 
