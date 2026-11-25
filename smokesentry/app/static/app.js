@@ -196,10 +196,6 @@ function updateContext() {
   const name = run ? friendlyRun(run) : "No model selected";
   setText("runName", name);
   setAttr("runChip", "title", run ? `Model being replayed: ${run}` : "No model selected");
-  setText("ctxModel", name);
-  const fire = $("fire") ? $("fire").value : "";
-  const f = state.fires[fire];
-  setText("ctxSeq", fire ? friendlyFire(fire, f && f.camera) : "–");
   updateIds();
 }
 
@@ -219,7 +215,6 @@ async function loadTimeline() {
   state.timeline = t;
   if ($("theta").value === "") $("theta").value = t.theta;
   if ($("k").value === "") $("k").value = t.k;
-  setText("ctxRule", t.p_smoke ? ruleText(t) : "–");
   const first = t.labels.indexOf(1);
   state.idx = first >= 0 ? first : 0;
   await showFrame();
@@ -248,25 +243,29 @@ function frameState(t, i) {
     const at = off === t.alarm_offset
       ? `This is the frame where the rule was first met after ignition: the score was at or above ${thr} for ${plural(k, "consecutive frame")}.`
       : `The alarm was raised ${t.alarm_offset} s after ignition and stays raised for the rest of the replay. This frame scores ${score}, ${p >= t.theta ? "at or above" : "below"} the threshold.`;
-    return { kind: "alarm", label: "Alarm raised", streak,
+    return { kind: "alarm", label: "Alarm triggered", streak,
+             status: `Triggered at ${t.alarm_offset >= 0 ? "+" : ""}${t.alarm_offset} s`,
              why: `${at} An alarm is the model's output, not a confirmed fire.` };
   }
   if (off < 0 && streak >= k) {
     return { kind: "prealarm", label: "Rule met before ignition", streak,
+             status: "False alarm (before ignition)",
              why: `The score has been at or above ${thr} for ${plural(streak, "frame")} in a row, which meets the rule, but this frame is before ignition. Evaluation counts this as a false alarm, so it is not the first alarm.` };
   }
   if (p >= t.theta) {
     const left = k - streak;
     return { kind: "above", label: "Above threshold", streak,
-             why: `The score ${score} is at or above ${thr}. The alarm needs ${plural(k, "consecutive frame")}; this is ${streak} of ${k}, so ${plural(left, "more qualifying frame")} ${left === 1 ? "is" : "are"} needed.` };
+             status: `Pending: ${streak} of ${k} frames`,
+             why: `The score ${score} is at or above ${thr}, but the alarm rule needs ${plural(k, "consecutive frame")}. This is ${streak} of ${k}, so ${plural(left, "more qualifying frame")} ${left === 1 ? "is" : "are"} needed before an alarm.` };
   }
-  return { kind: "below", label: "Below threshold", streak,
+  return { kind: "below", label: "Below threshold", streak, status: "Not triggered",
            why: `The score ${score} is under the alarm threshold ${thr}. This is the model's output for this frame, not a statement that no smoke is present.` };
 }
 
 function renderPanel(t, i, fire, off) {
   const s = frameState(t, i), g = state.grid;
   setPanel(s.kind, s.label, s.why);
+  maybeSoundAlarm(s.kind, fire, $("run") ? $("run").value : "");
   const n = t.offsets.length;
   setText("panelFrame", `Frame ${i + 1} of ${n}`);
   const p = t.p_smoke ? t.p_smoke[i] : null;
@@ -286,6 +285,7 @@ function renderPanel(t, i, fire, off) {
     setText("streakText", "–");
     setHTML("streakDots", "");
   }
+  setText("alarmStatus", s.status || "–");
   setText("fAlarm", t.p_smoke ? (t.alarm_offset == null ? "None: rule never met after ignition" : `${fmtOffset(t.alarm_offset)} after ignition`) : "–");
 
   const f = state.fires[fire];
@@ -312,7 +312,7 @@ function renderPanel(t, i, fire, off) {
   const st = $("stageTime");
   if (st) { st.hidden = false; st.textContent = `${fmtMin(off)} from ignition`; }
   setText("pFrame", `Frame ${i + 1} of ${n}`);
-  setText("pTime", `${fmtOffset(off)} from ignition · ${t.labels[i] === 1 ? "smoke visible" : "before ignition"}`);
+  setText("pTime", `${fmtMin(off)} · ${t.labels[i] === 1 ? "smoke visible" : "before ignition"}`);
 }
 
 async function showFrame() {
@@ -328,11 +328,13 @@ async function showFrame() {
   const wantHeat = $("showHeat").checked && $("xaiRun").value;
   if (ov.heatmap_url && wantHeat) { heat.src = ov.heatmap_url; heat.style.display = "block"; }
   else heat.style.display = "none";
-  setHidden("capHeat", !(ov.heatmap_url && wantHeat));
-  setHidden("capBox", !$("detRun").value);
-  setText("evSub", wantHeat && !ov.heatmap_url
-    ? "No heatmap was saved for this frame, so only the frame and the other layers are shown."
-    : `The camera frame at ${fmtMin(off)} from ignition, with the selected evidence layers drawn on top.`);
+  const layers = [];
+  if (ov.p_tiles && $("showGrid").checked) layers.push("tile scores");
+  if ($("detRun").value) layers.push(`detector boxes (${ov.boxes.length})`);
+  if (ov.heatmap_url && wantHeat) layers.push("Grad-CAM heatmap");
+  let label = layers.length ? `Showing: ${layers.join(" · ")}` : "Camera frame only";
+  if (wantHeat && !ov.heatmap_url) label += " · no heatmap saved for this frame";
+  setText("evSub", label);
   const p = t.p_smoke ? t.p_smoke[state.idx].toFixed(3) : "n/a";
   const alarm = t.alarm_offset == null ? "no alarm" : `alarm at ${t.alarm_offset}s`;
   $("status").textContent = `${fire} · offset ${off}s · label ${t.labels[state.idx]} · p(smoke) ${p} · ${alarm}`;
@@ -487,16 +489,33 @@ function moveTo(index) {
   showFrame().catch(reportError);
 }
 
-$("timeline").addEventListener("click", (ev) => {
+// Index of the frame nearest to a pointer position on the timeline.
+function nearestFrame(ev) {
   const t = state.timeline;
-  if (!t) return;
   const rect = ev.target.getBoundingClientRect(), W = rect.width;
   const o0 = t.offsets[0], o1 = t.offsets[t.offsets.length - 1];
   const o = o0 + (o1 - o0) * (ev.clientX - rect.left - TL.l) / (W - TL.l - TL.r);
   let best = 0;
   t.offsets.forEach((v, i) => { if (Math.abs(v - o) < Math.abs(t.offsets[best] - o)) best = i; });
-  moveTo(best);
+  return { best, x: ev.clientX - rect.left };
+}
+
+$("timeline").addEventListener("click", (ev) => {
+  if (!state.timeline) return;
+  moveTo(nearestFrame(ev).best);
 });
+
+$("timeline").addEventListener("mousemove", (ev) => {
+  const t = state.timeline, tip = $("tlTip");
+  if (!t || !tip) return;
+  const { best, x } = nearestFrame(ev);
+  const score = t.p_smoke ? ` · score <b>${t.p_smoke[best].toFixed(2)}</b>` : "";
+  tip.innerHTML = `Frame ${best + 1} <span>· ${fmtMin(t.offsets[best])}</span>${score}`;
+  const w = ev.target.getBoundingClientRect().width;
+  tip.style.left = `${Math.max(70, Math.min(w - 70, x))}px`;
+  tip.hidden = false;
+});
+$("timeline").addEventListener("mouseleave", () => setHidden("tlTip", true));
 
 $("timeline").addEventListener("keydown", (ev) => {
   const t = state.timeline;
@@ -506,12 +525,17 @@ $("timeline").addEventListener("keydown", (ev) => {
 });
 
 // ---------- replay ----------
+function setSpeedHint(text) {
+  setText("speedHint", text);
+  setAttr("speed", "title", text ? `Replay speed relative to real time: ${text}` : "Replay speed relative to real time");
+}
+
 function updateSpeedHint(changedWhilePlaying) {
   const t = state.timeline, sp = Number($("speed") ? $("speed").value : 0);
-  if (changedWhilePlaying) { setText("speedHint", "applies when you play again"); return; }
-  if (!t || !t.offsets || t.offsets.length < 2 || !sp) { setText("speedHint", ""); return; }
+  if (changedWhilePlaying) { setSpeedHint("applies when you play again"); return; }
+  if (!t || !t.offsets || t.offsets.length < 2 || !sp) { setSpeedHint(""); return; }
   const gap = (t.offsets[t.offsets.length - 1] - t.offsets[0]) / (t.offsets.length - 1);
-  setText("speedHint", `≈ ${(gap / sp).toFixed(1)} s per frame`);
+  setSpeedHint(`≈ ${(gap / sp).toFixed(1)} s per frame`);
 }
 
 function startReplay() {
@@ -615,3 +639,68 @@ if (document.addEventListener) {
     reportError(e);
   }
 })();
+
+// ---------- alarm sound ----------
+// Plays a short 6-second tone the first time a fire's alarm is shown in this page.
+// Browsers only allow sound after a click on the page, so the first click on the toggle or
+// the test button (or any earlier click) unlocks it.
+const ALARM_SECONDS = 6;
+let alarmSoundOn = true, alarmSoundKey = null, alarmCtx = null, alarmOsc = null;
+
+function unlockAlarmSound() {
+  // Creating or resuming the audio context inside a click makes later automatic sound allowed.
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    if (!alarmCtx) alarmCtx = new AC();
+    if (alarmCtx.state === "suspended") alarmCtx.resume();
+  } catch (e) { /* unavailable */ }
+}
+
+function stopAlarmSound() {
+  try { if (alarmOsc) alarmOsc.stop(); } catch (e) { /* already stopped */ }
+  alarmOsc = null;
+}
+
+function playAlarmSound() {
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    if (!alarmCtx) alarmCtx = new AC();
+    if (alarmCtx.state === "suspended") alarmCtx.resume();
+    stopAlarmSound();
+    const osc = alarmCtx.createOscillator(), gain = alarmCtx.createGain();
+    osc.type = "square";
+    gain.gain.value = 0.05;
+    osc.connect(gain);
+    gain.connect(alarmCtx.destination);
+    const t0 = alarmCtx.currentTime;
+    for (let s = 0; s < ALARM_SECONDS; s += 0.5) {
+      osc.frequency.setValueAtTime(Math.floor(s) % 2 === 0 ? 880 : 660, t0 + s);
+    }
+    osc.start(t0);
+    osc.stop(t0 + ALARM_SECONDS);
+    alarmOsc = osc;
+    osc.onended = () => { if (alarmOsc === osc) alarmOsc = null; };
+  } catch (e) {
+    /* audio blocked or unavailable: the rest of the page still works */
+  }
+}
+
+function maybeSoundAlarm(kind, fire, run) {
+  if (kind !== "alarm") return;
+  const key = `${fire}|${run}`;
+  if (!alarmSoundOn || alarmSoundKey === key) return;
+  alarmSoundKey = key;
+  playAlarmSound();
+}
+
+$("soundToggle").addEventListener("click", () => {
+  alarmSoundOn = !alarmSoundOn;
+  if (alarmSoundOn) unlockAlarmSound(); else stopAlarmSound();
+  $("soundToggle").textContent = `Sound ${alarmSoundOn ? "on" : "off"}`;
+  $("soundToggle").setAttribute("aria-label", `Alarm sound: ${alarmSoundOn ? "on" : "off"}`);
+  $("soundToggle").setAttribute("aria-pressed", String(alarmSoundOn));
+});
+
+$("soundTest").addEventListener("click", () => { unlockAlarmSound(); playAlarmSound(); });
