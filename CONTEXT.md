@@ -133,6 +133,7 @@ rebased commit, listed under the PR's Commits tab.
 
 | Date | Author | Commit | What changed |
 |---|---|---|---|
+| 2026-11-30 | Naman Chheda | pending | Replay page (`index.html` only): the **Scoring model** selector is visible again (setup group renamed back to Model: Scoring model, Detector boxes, Heatmap source), because the presentation script's live demo switches between `temporal-gru-dinov2s-frozen-v1-T8-s2` and `encoder-dinov2s-frozen-s0`. Cache-bust `app.js?v=20261130a`. Also records the PR #49 merge `16d970e`. |
 | 2026-11-25 | Naman Chheda | pending | README (PR #49): the Real-fire replay section says detector boxes and Grad-CAM heatmaps are turned on in the page's Evidence group, which PR #47 (`7d34ad2`) made visible again. |
 | 2026-11-25 | Naman Chheda | merge of main into `manav/readme-polish` | Resolved CONTEXT.md (kept both sides) so PR #49 merges cleanly into main after PR #47 (`6709d17`); records the #47 merge sha. |
 | 2026-11-24 | Manav Patel | pending | README review fixes from Naman on PR #49 (`README.md` only): YouTube links without the `?si=` share parameter; the detector and Grad-CAM are described as optional evidence layers of the replay app, and the replay section no longer says their overlays appear, since PR #47 currently hides those selectors. Records `fb453e4` for the README row below. |
