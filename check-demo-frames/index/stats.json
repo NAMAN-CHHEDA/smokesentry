@@ -1,0 +1,60 @@
+{
+  "n_fires": 524,
+  "n_frames": 41447,
+  "positive_share": 0.5066952976089946,
+  "n_fires_with_missing_frames": 98,
+  "splits": [
+    {
+      "split": "train",
+      "n_fires": 176,
+      "n_frames": 13777,
+      "n_positive_frames": 6946,
+      "positive_share": 0.5041736227045075,
+      "n_fires_with_missing_frames": 47
+    },
+    {
+      "split": "val",
+      "n_fires": 64,
+      "n_frames": 5116,
+      "n_positive_frames": 2576,
+      "positive_share": 0.5035183737294762,
+      "n_fires_with_missing_frames": 10
+    },
+    {
+      "split": "test",
+      "n_fires": 57,
+      "n_frames": 4488,
+      "n_positive_frames": 2284,
+      "positive_share": 0.5089126559714795,
+      "n_fires_with_missing_frames": 15
+    },
+    {
+      "split": "check",
+      "n_fires": 9,
+      "n_frames": 609,
+      "n_positive_frames": 309,
+      "positive_share": 0.5073891625615764,
+      "n_fires_with_missing_frames": 3
+    },
+    {
+      "split": "test2",
+      "n_fires": 192,
+      "n_frames": 15440,
+      "n_positive_frames": 7846,
+      "positive_share": 0.508160621761658,
+      "n_fires_with_missing_frames": 15
+    },
+    {
+      "split": "omitted",
+      "n_fires": 26,
+      "n_frames": 2017,
+      "n_positive_frames": 1040,
+      "positive_share": 0.5156172533465543,
+      "n_fires_with_missing_frames": 8
+    }
+  ],
+  "figures": [
+    "C:/SmokeSentry/data/index/figures/frames_per_split.png",
+    "C:/SmokeSentry/data/index/figures/missing_frames.png"
+  ]
+}
