@@ -72,3 +72,12 @@ wandb/
 # Data (keep splits)
 data/*
 !data/splits/
+
+# Local video render workspace (keep out of git; use Demo Vid/ or YouTube)
+video_output/
+
+# Demo frame packs checked in for laptop replay (override *.parquet ignore)
+!check-demo-frames/
+!check-demo-frames/**
+!valtest-preignition-frames/
+!valtest-preignition-frames/**
