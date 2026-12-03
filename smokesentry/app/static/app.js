@@ -471,7 +471,7 @@ function drawTimeline() {
   }
   // current frame
   const xc = X(t.offsets[state.idx]), yc = Y(t.p_smoke[state.idx]);
-  ctx.strokeStyle = "rgba(244, 247, 245, 0.45)"; ctx.lineWidth = 1;
+  ctx.strokeStyle = v("--c-curline"); ctx.lineWidth = 1;
   ctx.beginPath(); ctx.moveTo(Math.round(xc) + 0.5, TL.t); ctx.lineTo(Math.round(xc) + 0.5, TL.t + ph); ctx.stroke();
   ctx.fillStyle = v("--bg");
   ctx.beginPath(); ctx.arc(xc, yc, 6, 0, 7); ctx.fill();
